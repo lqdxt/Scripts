@@ -1,6 +1,7 @@
 local SRC = {}
 
-local GetService = function(name)
+--- spoof cache incase a game checks service usages...
+local GetService = function(name: string): any
  if SRC[name] then return SRC[name] end
  local ok, svc = pcall(game.GetService, game, name)
  if ok then
@@ -10,16 +11,19 @@ local GetService = function(name)
  return nil
 end
 
-local cclosure = syn_newcclosure or newcclosure or function(f) return f end
-local cloneref = cloneref or function(i) return i end
-local protect = setstackhidden or sethiddenstack
+-- executor functions
+local cclosure = (syn and syn.newcclosure) or syn_newcclosure or newcclosure or function(f) return f end
+local clonefunc = cloneref or clonereference or function(i) return i end
+local protect = sethiddenstack or setstackhidden or function(...) end
+local hookfunc = (type(hookmetamethod) == "function" and hookmetamethod) or (type(hook_meta_method) == "function" and hook_meta_method) or nil
 
-if not hookmetamethod then
- warn("hookmetamethod required")
- return
+if not hookfunc then
+ error("hookmetamethod is required")
 end
 
-local anticheatbypass = function(target)
+--// SPOOFER & BYPASSER \\--
+local AnticheatBypass = function(target: any): ()
+ -- Adonis Bypass
  task.spawn(function()
   local x, y
   for _, v in getgc(true) do
@@ -49,6 +53,7 @@ local anticheatbypass = function(target)
   end
  end)
 
+ -- GC Spoofer
  task.spawn(function()
   repeat task.wait() until game:IsLoaded()
   local floor, cos, sin, acos, pi = math.floor, math.cos, math.sin, math.acos, math.pi
@@ -74,17 +79,18 @@ local anticheatbypass = function(target)
    local s, r = pcall(o2, arg, ...)
    return s and r or 0
   end)
-  cloneref(GetService("RunService")).Stepped:Connect(function()
+  clonefunc(GetService("RunService")).Stepped:Connect(function()
    local a = (acos(cos(pi * tk)) / pi * 500) - 250
    local b = (acos(cos(pi * (tk + 0.01))) / pi * 500) - 250
    tk += a > b and 0.09 or 0.015
   end)
  end)
 
+ -- Memory Spoofer
  task.spawn(function()
   repeat task.wait() until game:IsLoaded()
-  local rs = cloneref(GetService("RunService"))
-  local sts = cloneref(GetService("Stats"))
+  local rs = clonefunc(GetService("RunService"))
+  local sts = clonefunc(GetService("Stats"))
   local total, tagBase = sts:GetTotalMemoryUsageMb(), sts:GetMemoryUsageMbForTag(Enum.DeveloperMemoryTag.Gui)
   local rnd1, rnd2 = 0, 0
   local rng = Random.new()
@@ -93,7 +99,7 @@ local anticheatbypass = function(target)
    rnd2 = rng:NextNumber(-0.15, 0.15)
   end)
 
-  local mbp; mbp = hookmetamethod(game, "__namecall", function(self, ...)
+  local mbp; mbp = hookfunc(game, "__namecall", function(self, ...)
    local m = getnamecallmethod()
    if not checkcaller() and typeof(self) == "Instance" and self.ClassName == "Stats" then
     if m == "GetTotalMemoryUsageMb" or m == "getTotalMemoryUsageMb" then
@@ -115,9 +121,84 @@ local anticheatbypass = function(target)
   end)
  end)
 
- do
-  local cnt = cloneref(GetService("ContentProvider"))
-  local cg = cloneref(GetService("CoreGui"))
+ -- Delta Detection Bypass
+ task.spawn(function()
+  local LogService = clonefunc(game:GetService("LogService"))
+  local realsignal = LogService.MessageOut
+
+  local function DeltaError(msg)
+   return type(msg) == "string" and msg:find("Failed to load sound", 1, true) and msg:find("Temp read failed", 1, true)
+  end
+
+  local oldn
+  oldn = hookfunc(game, "__namecall", newcclosure(function(self, ...)
+   local method = getnamecallmethod()
+   if self == realsignal then
+    if method == "Connect" or method == "Once" then
+     local cb = ...
+     if type(cb) == "function" then
+      return oldn(self, function(msg, _type)
+       if not DeltaError(msg) then cb(msg, _type) end
+      end)
+     end
+    elseif method == "Wait" then
+     while true do
+      local msg, _type = oldn(self)
+      if not DeltaError(msg) then return msg, _type end
+     end
+    end
+   end
+   return oldn(self, ...)
+  end))
+
+  local proxy = setmetatable({}, {
+   __index = function(_, key)
+    if key == "Connect" or key == "Once" then
+     return function(_, cb)
+      return realsignal[key](realsignal, function(msg, _type)
+       if not DeltaError(msg) then cb(msg, _type) end
+      end)
+     end
+    elseif key == "Wait" then
+     return function(_)
+      while true do
+       local msg, _type = realsignal:Wait()
+       if not DeltaError(msg) then return msg, _type end
+      end
+     end
+    end
+    local v = realsignal[key]
+    if type(v) == "function" then
+     return function(_, ...) return v(realsignal, ...) end
+    end
+    return v
+   end,
+  })
+
+  local oldi
+  oldi = hookfunc(game, "__index", newcclosure(function(self, key)
+   if self == LogService and key == "MessageOut" then
+    return proxy
+   end
+   return oldi(self, key)
+  end))
+
+  local oldg
+  oldg = hookfunction(LogService.GetLogHistory, newcclosure(function(self, ...)
+   local logs = oldg(self, ...)
+   if type(logs) ~= "table" then return logs end
+   local out = {}
+   for _, e in ipairs(logs) do
+    if not DeltaError(e.message) then out[#out + 1] = e end
+   end
+   return out
+  end))
+ end)
+
+ -- Shuffle Assets
+ task.spawn(function()
+  local cnt = clonefunc(GetService("ContentProvider"))
+  local cg = clonefunc(GetService("CoreGui"))
   local cgt = {}
   task.spawn(function()
    cnt:PreloadAsync({cg}, function(id)
@@ -125,7 +206,7 @@ local anticheatbypass = function(target)
    end)
   end)
 
-  local cloned = cloneref(game)
+  local cloned = clonefunc(game)
   local gt = {}
   for _, v in cloned:GetDescendants() do
    if v:IsA("ImageLabel") and not (v.Image:find("rbxassetid://") and v:IsDescendantOf(cg)) then
@@ -142,7 +223,7 @@ local anticheatbypass = function(target)
    return t
   end
 
-  local cpb; cpb = hookmetamethod(game, "__namecall", function(self, n, ...)
+  local cpb; cpb = hookfunc(game, "__namecall", function(self, n, ...)
    local m = getnamecallmethod()
    if not checkcaller() and (m == "preloadAsync" or m == "PreloadAsync")
     and self.ClassName == "ContentProvider" and n then
@@ -160,11 +241,12 @@ local anticheatbypass = function(target)
    end
    return plb(a, b, c)
   end)
- end
+ end)
 
- do
-  local idf = cloneref(game).IsDescendantOf
-  local tbb; tbb = hookmetamethod(game, "__namecall", function(self, ...)
+ -- Hide Focused
+ task.spawn(function()
+  local idf = clonefunc(game).IsDescendantOf
+  local tbb; tbb = hookfunc(game, "__namecall", function(self, ...)
    local m = getnamecallmethod()
    if not checkcaller() and typeof(self) == "Instance"
     and m == "GetFocusedTextBox" and self.ClassName == "UserInputService" then
@@ -176,9 +258,10 @@ local anticheatbypass = function(target)
    end
    return tbb(self, ...)
   end)
- end
+ end)
 
- do
+ -- Anti GC Detection
+ task.spawn(function()
   local refs, times, count = setmetatable({}, {__mode = "v"}), {}, 0
   local sod; sod = hookfunction(getrenv().newproxy, function(...)
    local px = sod(...)
@@ -186,7 +269,7 @@ local anticheatbypass = function(target)
    refs[count], times[count] = px, tick()
    return px
   end)
-  cloneref(GetService("RunService")).Stepped:Connect(function()
+  clonefunc(GetService("RunService")).Stepped:Connect(function()
    local now = tick()
    for i = count, 1, -1 do
     if refs[i] == nil or (now - (times[i] or 0)) > 60 then
@@ -195,11 +278,11 @@ local anticheatbypass = function(target)
    end
    while count > 0 and refs[count] == nil do count -= 1 end
   end)
- end
+ end)
 end
 
 if protect then
- protect(anticheatbypass, true)
+ protect(AnticheatBypass, true)
 end
 
-return anticheatbypass
+return AnticheatBypass
