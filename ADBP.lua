@@ -369,8 +369,9 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
      and m == "GetFocusedTextBox" and self.ClassName == "UserInputService" then
      local tb = tbb(self, ...)
      if tb and typeof(tb) == "Instance" then
-      local _, e = pcall(idf, tb, protect_target or nil)
-      if e and e:match("The current identity") then
+      if not protect_target then return tbb(self, ...) end
+      local ok, e = pcall(idf, tb, protect_target)
+      if not ok and (type(e) == "string" and e:find("current identity", 1, true) or tostring(e):find("current identity", 1, true)) then
        return nil
       end
      end
