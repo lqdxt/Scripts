@@ -31,6 +31,7 @@ local def = {
  gc_spoof = true,
  gc_variance = 250,
  memory_spoof = true,
+ hide_ratio = 40,
  shuffle_assets = true,
  hide_focus = true,
  anti_gc = true,
@@ -72,21 +73,22 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
      local b = rawget(v, "Kill") or rawget(v, "Kick")
      if typeof(a) == "function" and not x then
       x = a
-      hookfunc(x, function()
+      hookfunc(x, cclosure(function()
        return true
-      end)
+      end))
      end
      if rawget(v, "Variables") and rawget(v, "Process") and typeof(b) == "function" and not y then
       y = b
-      hookfunc(y, function()
+      hookfunc(y, cclosure(function()
        return
-      end)
+      end))
      end
     end
    end
    local rd = getrenv().debug
    if rd and rd.info then
-    local o; o = hookfunc(rd.info, cclosure(function(...)
+    local o
+    o = hookfunc(rd.info, cclosure(function(...)
      local a = ...
      if x and a == x then
       return coroutine.yield(coroutine.running())
@@ -117,28 +119,31 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
     end
 
     if type(genv.print) == "function" then
-     local np; np = hookfunc(genv.print, function(...)
+     local np
+     np = hookfunc(genv.print, cclosure(function(...)
       if checkcaller() then
        local n = select("#", ...)
        for i = 1, n do track(tostring((select(i, ...)))) end
       end
       return np(...)
-     end)
+     end))
     end
     if type(genv.warn) == "function" then
-     local nw; nw = hookfunc(genv.warn, function(...)
+     local nw
+     nw = hookfunc(genv.warn, cclosure(function(...)
       if checkcaller() then
        local n = select("#", ...)
        for i = 1, n do track(tostring((select(i, ...)))) end
       end
       return nw(...)
-     end)
+     end))
     end
     if type(genv.error) == "function" then
-     local ne; ne = hookfunc(genv.error, function(msg, ...)
+     local ne
+     ne = hookfunc(genv.error, cclosure(function(msg, ...)
       if checkcaller() then track(tostring(msg)) end
       return ne(msg, ...)
-     end)
+     end))
     end
 
     local function isours(m)
@@ -172,15 +177,17 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
       local f = conn.Function
       if type(f) == "function" and not seen[f] then
        seen[f] = true
-       local nh; nh = hookfunc(f, function(msg, ...)
+       local nh
+       nh = hookfunc(f, cclosure(function(msg, ...)
         if isours(msg) then return end
         return nh(msg, ...)
-       end)
+       end))
       end
      end
     end)
 
-    local glm; glm = hookmetafunc(game, "__namecall", function(self, ...)
+    local glm
+    glm = hookmetafunc(game, "__namecall", cclosure(function(self, ...)
      local m = getnamecallmethod()
      if not checkcaller() then
       if self == ls and (m == "GetLogHistory" or m == "getloghistory") then
@@ -190,10 +197,10 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
        if m == "Connect" or m == "connect" or m == "Once" or m == "once" then
         local cb = ...
         if type(cb) == "function" then
-         return glm(self, function(msg, ...)
+         return glm(self, cclosure(function(msg, ...)
           if isours(msg) then return end
           return cb(msg, ...)
-         end, select(2, ...))
+         end), select(2, ...))
         end
        elseif m == "Wait" or m == "wait" then
         while true do
@@ -206,13 +213,14 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
       end
      end
      return glm(self, ...)
-    end)
+    end))
 
     if type(ls.GetLogHistory) == "function" then
-     local glh; glh = hookfunc(ls.GetLogHistory, function(self, ...)
+     local glh
+     glh = hookfunc(ls.GetLogHistory, cclosure(function(self, ...)
       if checkcaller() then return glh(self, ...) end
       return filter(glh(self, ...))
-     end)
+     end))
     end
    end)
   end)
@@ -221,7 +229,11 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
  -- GC Spoofer
  if opt.gc_spoof then
   task.spawn(function()
-   local floor, cos, sin, acos, pi = math.floor, math.cos, math.sin, math.acos, math.pi
+   local rs = clonefunc(GetService("RunService"))
+   local rng = Random.new()
+   local floor = math.floor
+   local hidden_scale = math.clamp((opt.hide_ratio or 40) / 100, 0.1, 1.0)
+
    local mxm, stable = 0, 0
    while task.wait() do
     local c = gcinfo()
@@ -230,74 +242,132 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
    end
    task.wait(0.5)
 
-   local V = opt.gc_variance
-   local range = V * 2
-   local offset = V
-   local sine_amp = V * 0.06
+   local real_gcinfo = getrenv().gcinfo
+   local real_collect = getrenv().collectgarbage
 
-   local base, tk = gcinfo() + offset, 0
-   local function getreturn()
-    return floor(base + ((acos(cos(pi * tk)) / pi * range) - offset) + sin(tk * 0.5) * sine_amp)
+   local wobble_amp = math.max((opt.gc_variance or 250) * 0.3, 4)
+   local wobble_phase, wobble = 0, 0
+
+   local frame_counter = 0
+   local last_frac_frame = -1
+   local cached_frac = rng:NextNumber(0.0001, 0.9999)
+
+   local function current_frac()
+    if frame_counter ~= last_frac_frame then
+     last_frac_frame = frame_counter
+     cached_frac = rng:NextNumber(0.0001, 0.9999)
+    end
+    return cached_frac
    end
 
-   local o1; o1 = hookfunc(getrenv().gcinfo, function(...)
-    if not checkcaller() then return getreturn() end
-    return o1(...)
+   local o1, o2
+
+   local function spoof_int()
+    return floor(o1() * hidden_scale + wobble)
+   end
+
+   local last_real = real_gcinfo()
+   rs.Stepped:Connect(function()
+    frame_counter += 1
+    local real_now = o1()
+    local delta = real_now - last_real
+    last_real = real_now
+    wobble_phase += (delta > 0) and 0.12 or 0.06
+    if wobble_phase > math.pi * 2 then wobble_phase -= math.pi * 2 end
+    local tri = 1 - math.abs((wobble_phase / math.pi) % 2 - 1) * 2
+    wobble = tri * wobble_amp
    end)
-   local o2; o2 = hookfunc(getrenv().collectgarbage, function(arg, ...)
-    if not checkcaller() and arg == "count" then return getreturn() end
+
+   o1 = hookfunc(real_gcinfo, cclosure(function(...)
+    if not checkcaller() then
+     return spoof_int()
+    end
+    return o1(...)
+   end))
+
+   o2 = hookfunc(real_collect, cclosure(function(arg, ...)
+    if not checkcaller() and arg == "count" then
+     return spoof_int() + current_frac()
+    end
     local s, r = pcall(o2, arg, ...)
     return s and r or 0
-   end)
-   clonefunc(GetService("RunService")).Stepped:Connect(function()
-    local a = (acos(cos(pi * tk)) / pi * range) - offset
-    local b = (acos(cos(pi * (tk + 0.01))) / pi * range) - offset
-    tk += a > b and 0.09 or 0.015
-   end)
+   end))
   end)
  end
 
  -- Memory Spoofer
  if opt.memory_spoof then
   task.spawn(function()
-   local rs = clonefunc(GetService("RunService"))
    local sts = clonefunc(GetService("Stats"))
-   local total, origtg = sts:GetTotalMemoryUsageMb(), sts.GetMemoryUsageMbForTag
-   local rnd1, rng = 0, Random.new()
-   local tbs, trd = {}, {}
-   local function gettagvalue(self, tag)
-    local key = tostring(tag)
-    if tbs[key] == nil then
-     local ok, v = pcall(origtg, self, tag)
-     tbs[key], trd[key] = ok and v or 0, rng:NextNumber(-0.15, 0.15)
-    end
-    return tbs[key] + trd[key]
-   end
-   rs.Stepped:Connect(function()
-    rnd1 = rng:NextNumber(-12, 12)
-    for key in trd do trd[key] = rng:NextNumber(-0.15, 0.15) end
-   end)
+   local hidden_scale = math.clamp((opt.hide_ratio or 40) / 100, 0.1, 1.0)
 
-   local mbp; mbp = hookmetafunc(game, "__namecall", function(self, ...)
+   local function tracking_on()
+    local ok, v = pcall(function() return sts.MemoryTrackingEnabled end)
+    if ok and v == false then return false end
+    return true
+   end
+
+   local orig_total = sts.GetTotalMemoryUsageMb
+   local orig_tag = sts.GetMemoryUsageMbForTag
+   local orig_all = sts.GetMemoryUsageMbAllCategories
+
+   local o_total, o_tag, o_all
+
+   local function scale_num(real)
+    if type(real) ~= "number" or real <= 0 then return real end
+    return real * hidden_scale
+   end
+
+   local function scale_table(real)
+    if type(real) ~= "table" then return real end
+    local spoofed = {}
+    for i, v in ipairs(real) do
+     spoofed[i] = (type(v) == "number") and (v * hidden_scale) or v
+    end
+    return spoofed
+   end
+
+   o_total = hookfunc(orig_total, cclosure(function(self, ...)
+    if not checkcaller() then
+     if not tracking_on() then return 0 end
+     return scale_num(o_total(self, ...))
+    end
+    return o_total(self, ...)
+   end))
+
+   o_tag = hookfunc(orig_tag, cclosure(function(self, tag, ...)
+    if not checkcaller() then
+     if not tracking_on() then return 0 end
+     return scale_num(o_tag(self, tag, ...))
+    end
+    return o_tag(self, tag, ...)
+   end))
+
+   o_all = hookfunc(orig_all, cclosure(function(self, ...)
+    if not checkcaller() then
+     if not tracking_on() then return {} end
+     return scale_table(o_all(self, ...))
+    end
+    return o_all(self, ...)
+   end))
+
+   local mbp
+   mbp = hookmetafunc(game, "__namecall", cclosure(function(self, ...)
     local m = getnamecallmethod()
     if not checkcaller() and typeof(self) == "Instance" and self.ClassName == "Stats" then
      if m == "GetTotalMemoryUsageMb" or m == "getTotalMemoryUsageMb" then
-      return total + rnd1
+      if not tracking_on() then return 0 end
+      return scale_num(o_total(self, ...))
      elseif m == "GetMemoryUsageMbForTag" or m == "getMemoryUsageMbForTag" then
-      return gettagvalue(self, ...)
+      if not tracking_on() then return 0 end
+      return scale_num(o_tag(self, ...))
+     elseif m == "GetMemoryUsageMbAllCategories" or m == "getMemoryUsageMbAllCategories" then
+      if not tracking_on() then return {} end
+      return scale_table(o_all(self, ...))
      end
     end
     return mbp(self, ...)
-   end)
-
-   local a; a = hookfunc(sts.GetTotalMemoryUsageMb, function(self, ...)
-    if not checkcaller() then return total + rnd1 end
-    return a(self, ...)
-   end)
-   local b; b = hookfunc(origtg, function(self, ...)
-    if not checkcaller() then return gettagvalue(self, ...) end
-    return b(self, ...)
-   end)
+   end))
   end)
  end
 
@@ -330,7 +400,8 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
     return t
    end
 
-   local cpb; cpb = hookmetafunc(game, "__namecall", function(self, n, ...)
+   local cpb
+   cpb = hookmetafunc(game, "__namecall", cclosure(function(self, n, ...)
     local m = getnamecallmethod()
     if not checkcaller() and (m == "preloadAsync" or m == "PreloadAsync")
      and self.ClassName == "ContentProvider" and n then
@@ -342,9 +413,10 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
      end
     end
     return cpb(self, n, ...)
-   end)
+   end))
 
-   local plb; plb = hookfunc(cnt.PreloadAsync, function(a, b, c)
+   local plb
+   plb = hookfunc(cnt.PreloadAsync, cclosure(function(a, b, c)
     if not checkcaller() and typeof(a) == "Instance"
      and typeof(b) == "table" then
      if table.find(b, cg) then
@@ -355,7 +427,7 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
      end
     end
     return plb(a, b, c)
-   end)
+   end))
   end)
  end
 
@@ -363,7 +435,8 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
  if opt.hide_focus then
   task.spawn(function()
    local idf = clonefunc(game).IsDescendantOf
-   local tbb; tbb = hookmetafunc(game, "__namecall", function(self, ...)
+   local tbb
+   tbb = hookmetafunc(game, "__namecall", cclosure(function(self, ...)
     local m = getnamecallmethod()
     if not checkcaller() and typeof(self) == "Instance"
      and m == "GetFocusedTextBox" and self.ClassName == "UserInputService" then
@@ -377,7 +450,7 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
      end
     end
     return tbb(self, ...)
-   end)
+   end))
   end)
  end
 
@@ -385,12 +458,13 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
  if opt.anti_gc then
   task.spawn(function()
    local refs, times, count = setmetatable({}, {__mode = "v"}), {}, 0
-   local sod; sod = hookfunc(getrenv().newproxy, function(...)
+   local sod
+   sod = hookfunc(getrenv().newproxy, cclosure(function(...)
     local px = sod(...)
     count += 1
     refs[count], times[count] = px, tick()
     return px
-   end)
+   end))
    clonefunc(GetService("RunService")).Stepped:Connect(function()
     local now = tick()
     for i = count, 1, -1 do
@@ -430,10 +504,10 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
 
    local unc = {
     "appendfile", "base64", "base64_decode", "base64_encode", "base64decode", "base64encode",
-    "bit", "cache", "cacheinvalidate", "cachereplace", "checkcaller", "checkcclosure",
+    "cacheinvalidate", "cachereplace", "checkcaller", "checkcclosure",
     "checkclosure", "checklclosure", "cleardrawings", "cleardrawcache", "clonefunction",
     "cloneinstance", "clonemanager", "cloneref", "compareinstances", "createsecurefunction",
-    "crypt", "encrypt", "decrypt", "hash", "generatebytes", "generatekey", "decompile",
+    "crypt", "generatebytes", "generatekey", "decompile",
     "delfile", "delfolder", "disassemble", "Drawing", "filtergc", "fireclickdetector",
     "fireproximityprompt", "fireproximityhandler", "firesignal", "firetouchinterest",
     "firetouchhandler", "getactor", "getactors", "getluastate", "getgamestate",
@@ -448,32 +522,32 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
     "getsimulationradius", "getspecialinfo", "getstack", "getsynasset", "gettenv",
     "getthreadcontext", "getthreadidentity", "get_thread_identity", "get_thread_context",
     "getupvalue", "getupvalues", "hookfunction", "hookmetamethod", "hooksignal", "hookconnection",
-    "http", "http_request", "identifyexecutor", "iscclosure", "isexecutorclosure",
+    "http_request", "identifyexecutor", "iscclosure", "isexecutorclosure",
     "is_executor_closure", "is_synapse_function", "isfile", "isfolder", "isgameactive",
     "islclosure", "isourclosure", "isrbxactive", "isreadonly", "isrenderobj", "isscriptable",
     "iswindowactive", "isclosure", "isnetworkowner", "keyclick", "keypress", "keyrelease",
-    "listfiles", "loadfile", "loadstring", "lz4", "lz4compress", "lz4decompress",
-    "makefolder", "make_readonly", "make_writeable", "messagebox",
+    "listfiles", "loadfile", "lz4", "lz4compress", "lz4decompress",
+    "makefolder", "make_readonly", "make_writeable",
     "mouse1click", "mouse1press", "mouse1release", "mouse1down", "mouse1up", "mouse2click",
     "mouse2press", "mouse2release", "mouse2down", "mouse2up", "mousemoveabs", "mousemoverel",
     "mousescroll", "newcclosure", "newlclosure", "protectgui", "protect_gui", "unprotectgui",
     "unprotect_gui", "queueonteleport", "queue_on_teleport", "rconsoleclear", "rconsoleclose",
     "rconsoleerr", "rconsolehide", "rconsoleinfo", "rconsoleinput", "rconsolename",
     "rconsoleprint", "rconsolesettitle", "rconsoleshow", "rconsolewarn", "readfile",
-    "replicatesignal", "request", "restorefunction", "runonactor", "runsecurefunction",
+    "replicatesignal", "restorefunction", "runonactor", "runsecurefunction",
     "secure_call", "securecall", "saveinstance", "saveplace", "setclipboard", "setconstant",
     "setfpscap", "setgenv", "sethiddenproperties", "sethiddenproperty", "setidentity",
     "set_thread_identity", "set_thread_context", "setnamecallmethod", "setproto",
     "setrawmetatable", "setreadonly", "setrenderproperty", "setscriptable",
     "setsimulationradius", "setstack", "setthreadcontext", "setthreadidentity",
-    "setupvalue", "toclipboard", "WebSocket", "websocket", "writeclipboard", "writefile",
-    "getexecutorversion", "get_executor_version", "getinfo", "dumpstring", "getexecutorname",
+    "setupvalue", "toclipboard", "writeclipboard", "writefile",
+    "getexecutorversion", "get_executor_version", "dumpstring", "getexecutorname",
     "setrbxclipboard", "iskeydown", "iskeypressed", "isleftmousedown", "isrightmousedown",
     "getfflag", "setfflag", "getthread", "getthreadid", "setthread", "setthreadid",
     "getpointerfrominstance", "getscriptfromthread", "VirtualUser", "VirtualInputManager",
     "consoleprint", "consoleclear", "consolesettitle", "consolecreate", "consoledestroy",
     "printconsole", "HttpGet", "HttpPost", "httpget", "httppost", "DeltaConnection",
-    "ActorProxy", "ProtoProxy", "StopWatch", "Duration", "Regex", "LuaStateProxy",
+    "ActorProxy", "ProtoProxy", "Regex", "LuaStateProxy",
     "getfunctionhash", "getfunctionbytecode", "dumpbytecode", "zstdcompress", "zstddecompress",
     "debug.getconstant", "debug.getconstants", "debug.getproto", "debug.getprotos",
     "debug.getstack", "debug.getupvalue", "debug.getupvalues", "debug.setconstant",
@@ -493,8 +567,6 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
     "syn.queue_on_teleport", "syn.set_thread_identity", "syn.get_thread_identity",
     "fluxus", "fluxus.request", "fluxus.set_clipboard", "fluxus.queue_on_teleport",
     "krnl", "krnl.request", "krnl.queue_on_teleport", "krnl.get_hidden_gui",
-    "SW", "SW.request", "SW.queue_on_teleport",
-    "oth", "oth.hook", "oth.unhook", "oth.is_hooked",
     "raknet", "raknet.connect", "raknet.send", "raknet.receive",
    }
 
