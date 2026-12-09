@@ -1,6 +1,6 @@
 local SRC = {}
 
---- spoof cache just in case...
+--- cache
 local GetService = function(name: string): any
  if SRC[name] then return SRC[name] end
  local ok, svc = pcall(game.GetService, game, name)
@@ -12,19 +12,39 @@ local GetService = function(name: string): any
 end
 
 --// [EXECUTOR FUNCTIONS] \\--
-local cclosure = (type(syn) == "table" and syn.newcclosure) or (type(syn_newcclosure) == "function" and syn_newcclosure) or (type(newcclosure) == "function" and newcclosure) or function(f) return f end
-local clonefunc = (type(cloneref) == "function" and cloneref) or (type(clonereference) == "function" and clonereference) or function(i) return i end
-local sethiddenfunc = (type(sethiddenstack) == "function" and sethiddenstack) or (type(setstackhidden) == "function" and setstackhidden) or function(...) end
-local hookmetafunc = (type(hookmetamethod) == "function" and hookmetamethod) or (type(hook_meta_method) == "function" and hook_meta_method) or nil
-local hookfunc = (type(hookfunction) == "function" and hookfunction) or (type(replacefunction) == "function" and replacefunction) or (type(hookfunc) == "function" and hookfunc) or (type(replacefunc) == "function" and replacefunc) or (type(detourfunction) == "function" and detourfunction) or (type(detour_function) == "function" and detour_function) or nil
+local cclosure = (type(syn) == "table" and syn.newcclosure) or (type(syn_newcclosure) == "function" and syn_newcclosure) or (type(newcclosure) == "function") and newcclosure or function(f) return f end
+local clonefunc = (type(cloneref) == "function" and cloneref) or (type(clonereference) == "function") and clonereference or function(i) return i end
+local sethiddenfunc = (type(sethiddenstack) == "function" and sethiddenstack) or (type(setstackhidden) == "function") and setstackhidden or function(...) end
+local hookmetafunc = (type(hookmetamethod) == "function" and hookmetamethod) or (type(hook_meta_method) == "function") and hook_meta_method or nil
+local hookfunc = (type(hookfunction) == "function" and hookfunction) or (type(replacefunction) == "function") and replacefunction or (type(hookfunc) == "function" and hookfunc) or (type(replacefunc) == "function") and replacefunc or (type(detourfunction) == "function" and detourfunction) or (type(detour_function) == "function") and detour_function or nil
 local decompilefunc = (type(decompile) == "function") and decompile or nil
-local genv = (type(getgenv) == "function") and getgenv() or _G
+local getconstsfunc = (type(getconstants) == "function" and getconstants) or (type(debug) == "table" and type(debug.getconstants) == "function") and debug.getconstants or nil
+local genv = (type(getgenv) == "function" and getgenv()) or (type(getfenv) == "function") and getfenv() or _G
 local getconsfunc = (type(getconnections) == "function") and getconnections or nil
 
 -- check
 if not hookmetafunc then error("hookmetamethod is required") end
 if not hookfunc then error("hookfunction is required") end
 
+-- spoof thing
+local SPOOFED = setmetatable({}, { __mode = "k" })
+
+local function spoof_add(f)
+ if type(f) == "function" then SPOOFED[f] = true end
+end
+
+local function spoof_hook(orig, wrapper, live_getter)
+ local hooked = hookfunc(orig, wrapper)
+ spoof_add(orig)
+ if hooked ~= orig then spoof_add(hooked) end
+ if live_getter then
+  local ok, live = pcall(live_getter)
+  if ok then spoof_add(live) end
+ end
+ return hooked
+end
+
+-- recommended defaults
 local def = {
  adonis = true,
  hide_client_logs = false,
@@ -34,16 +54,24 @@ local def = {
  hide_ratio = 40,
  shuffle_assets = true,
  hide_focus = true,
- anti_gc = true,
- aggressive = false
+ env_spoof = false,
+ aggressive = false,
+ mimic = {
+  enabled = false,
+  min_samples = 5,
+  interval_variance = 0.25,
+  payload_variance = 0.90,
+  interval_tolerance = 1.5,
+  max_mocks = 0,
+ },
 }
 
 --[[
  protect_target: optional. it protects your gui
- options: tweak it as you'd like
+ options: tweak it if so
 ]]
 --// [SPOOFER & BYPASSER] \\--
-local AnticheatBypass = function(protect_target: Instance, options: {[string]: boolean | number}?): ()
+local AnticheatBypass = function(protect_target: Instance?, options: {[string]: boolean | number}?): ()
  options = options or {}
 
  local opt = {}
@@ -73,13 +101,13 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
      local b = rawget(v, "Kill") or rawget(v, "Kick")
      if typeof(a) == "function" and not x then
       x = a
-      hookfunc(x, cclosure(function()
+      spoof_hook(x, cclosure(function()
        return true
       end))
      end
      if rawget(v, "Variables") and rawget(v, "Process") and typeof(b) == "function" and not y then
       y = b
-      hookfunc(y, cclosure(function()
+      spoof_hook(y, cclosure(function()
        return
       end))
      end
@@ -88,7 +116,7 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
    local rd = getrenv().debug
    if rd and rd.info then
     local o
-    o = hookfunc(rd.info, cclosure(function(...)
+    o = spoof_hook(rd.info, cclosure(function(...)
      local a = ...
      if x and a == x then
       return coroutine.yield(coroutine.running())
@@ -120,7 +148,7 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
 
     if type(genv.print) == "function" then
      local np
-     np = hookfunc(genv.print, cclosure(function(...)
+     np = spoof_hook(genv.print, cclosure(function(...)
       if checkcaller() then
        local n = select("#", ...)
        for i = 1, n do track(tostring((select(i, ...)))) end
@@ -130,7 +158,7 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
     end
     if type(genv.warn) == "function" then
      local nw
-     nw = hookfunc(genv.warn, cclosure(function(...)
+     nw = spoof_hook(genv.warn, cclosure(function(...)
       if checkcaller() then
        local n = select("#", ...)
        for i = 1, n do track(tostring((select(i, ...)))) end
@@ -140,7 +168,7 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
     end
     if type(genv.error) == "function" then
      local ne
-     ne = hookfunc(genv.error, cclosure(function(msg, ...)
+     ne = spoof_hook(genv.error, cclosure(function(msg, ...)
       if checkcaller() then track(tostring(msg)) end
       return ne(msg, ...)
      end))
@@ -178,7 +206,7 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
       if type(f) == "function" and not seen[f] then
        seen[f] = true
        local nh
-       nh = hookfunc(f, cclosure(function(msg, ...)
+       nh = spoof_hook(f, cclosure(function(msg, ...)
         if isours(msg) then return end
         return nh(msg, ...)
        end))
@@ -217,7 +245,7 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
 
     if type(ls.GetLogHistory) == "function" then
      local glh
-     glh = hookfunc(ls.GetLogHistory, cclosure(function(self, ...)
+     glh = spoof_hook(ls.GetLogHistory, cclosure(function(self, ...)
       if checkcaller() then return glh(self, ...) end
       return filter(glh(self, ...))
      end))
@@ -278,14 +306,14 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
     wobble = tri * wobble_amp
    end)
 
-   o1 = hookfunc(real_gcinfo, cclosure(function(...)
+   o1 = spoof_hook(real_gcinfo, cclosure(function(...)
     if not checkcaller() then
      return spoof_int()
     end
     return o1(...)
    end))
 
-   o2 = hookfunc(real_collect, cclosure(function(arg, ...)
+   o2 = spoof_hook(real_collect, cclosure(function(arg, ...)
     if not checkcaller() and arg == "count" then
      return spoof_int() + current_frac()
     end
@@ -327,7 +355,7 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
     return spoofed
    end
 
-   o_total = hookfunc(orig_total, cclosure(function(self, ...)
+   o_total = spoof_hook(orig_total, cclosure(function(self, ...)
     if not checkcaller() then
      if not tracking_on() then return 0 end
      return scale_num(o_total(self, ...))
@@ -335,7 +363,7 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
     return o_total(self, ...)
    end))
 
-   o_tag = hookfunc(orig_tag, cclosure(function(self, tag, ...)
+   o_tag = spoof_hook(orig_tag, cclosure(function(self, tag, ...)
     if not checkcaller() then
      if not tracking_on() then return 0 end
      return scale_num(o_tag(self, tag, ...))
@@ -343,7 +371,7 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
     return o_tag(self, tag, ...)
    end))
 
-   o_all = hookfunc(orig_all, cclosure(function(self, ...)
+   o_all = spoof_hook(orig_all, cclosure(function(self, ...)
     if not checkcaller() then
      if not tracking_on() then return {} end
      return scale_table(o_all(self, ...))
@@ -376,22 +404,17 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
   task.spawn(function()
    local cnt = clonefunc(GetService("ContentProvider"))
    local cg = clonefunc(GetService("CoreGui"))
-   local cgt = {}
-   task.spawn(function()
-    cnt:PreloadAsync({cg}, function(id)
-     if not id:find("rbxassetid://") then table.insert(cgt, id) end
-    end)
-   end)
+   local g = clonefunc(game)
+   local rng = Random.new()
 
-   local cloned = clonefunc(game)
-   local gt = {}
-   for _, v in cloned:GetDescendants() do
-    if v:IsA("ImageLabel") and not (v.Image:find("rbxassetid://") and v:IsDescendantOf(cg)) then
-     table.insert(gt, v.Image)
-    end
+   local function is_root(x)
+    return x == g or x == game
    end
 
-   local rng = Random.new()
+   local function is_cgui(x)
+    return x == cg
+   end
+
    local function shuffle(t)
     for i = #t, 2, -1 do
      local j = rng:NextInteger(1, i)
@@ -400,31 +423,75 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
     return t
    end
 
-   local cpb
-   cpb = hookmetafunc(game, "__namecall", cclosure(function(self, n, ...)
-    local m = getnamecallmethod()
-    if not checkcaller() and (m == "preloadAsync" or m == "PreloadAsync")
-     and self.ClassName == "ContentProvider" and n then
-     if table.find(n, cg) then
-      return cpb(self, shuffle(cgt), ...)
-     end
-     if table.find(n, cloned) then
-      return cpb(self, shuffle(gt), ...)
+   local function live_game_assets()
+    local out, n = {}, 0
+    for _, v in ipairs(g:GetDescendants()) do
+     if v:IsA("ImageLabel") and type(v.Image) == "string" and v.Image ~= "" then
+      if not (v.Image:find("rbxassetid://", 1, true) and v:IsDescendantOf(cg)) then
+       n += 1; out[n] = v.Image
+      end
      end
     end
-    return cpb(self, n, ...)
+    return out
+   end
+
+   local function live_cg_assets()
+    local out, n = {}, 0
+    for _, v in ipairs(cg:GetDescendants()) do
+     if v:IsA("ImageLabel") and type(v.Image) == "string" and v.Image ~= ""
+      and not v.Image:find("rbxassetid://", 1, true) then
+      n += 1; out[n] = v.Image
+     end
+    end
+    return out
+   end
+
+   local function expand(passed)
+    local out, n = {}, 0
+    local done_game, done_cg = false, false
+    for _, item in ipairs(passed) do
+     if is_root(item) then
+      if not done_game then
+       done_game = true
+       local live = live_game_assets()
+       for i = 1, #live do n += 1; out[n] = live[i] end
+      end
+     elseif is_cgui(item) then
+      if not done_cg then
+       done_cg = true
+       local live = live_cg_assets()
+       for i = 1, #live do n += 1; out[n] = live[i] end
+      end
+     else
+      n += 1; out[n] = item
+     end
+    end
+    return shuffle(out)
+   end
+
+   local function needs_expand(list)
+    for _, item in ipairs(list) do
+     if is_root(item) or is_cgui(item) then return true end
+    end
+    return false
+   end
+
+   local cpb
+   cpb = hookmetafunc(game, "__namecall", cclosure(function(self, a, ...)
+    local m = getnamecallmethod()
+    if not checkcaller() and (m == "preloadAsync" or m == "PreloadAsync")
+     and self.ClassName == "ContentProvider" and type(a) == "table"
+     and needs_expand(a) then
+     return cpb(self, expand(a), ...)
+    end
+    return cpb(self, a, ...)
    end))
 
    local plb
-   plb = hookfunc(cnt.PreloadAsync, cclosure(function(a, b, c)
-    if not checkcaller() and typeof(a) == "Instance"
-     and typeof(b) == "table" then
-     if table.find(b, cg) then
-      return plb(a, shuffle(cgt), c)
-     end
-     if table.find(b, cloned) then
-      return plb(a, shuffle(gt), c)
-     end
+   plb = spoof_hook(cnt.PreloadAsync, cclosure(function(a, b, c)
+    if not checkcaller() and typeof(a) == "Instance" and type(b) == "table"
+     and needs_expand(b) then
+     return plb(a, expand(b), c)
     end
     return plb(a, b, c)
    end))
@@ -434,6 +501,7 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
  -- Hide Focused TextBox
  if opt.hide_focus then
   task.spawn(function()
+   if not protect_target then return end
    local idf = clonefunc(game).IsDescendantOf
    local tbb
    tbb = hookmetafunc(game, "__namecall", cclosure(function(self, ...)
@@ -454,33 +522,164 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
   end)
  end
 
- -- Anti GC Detection
- if opt.anti_gc then
+ -- Environment Spoof
+ if opt.env_spoof then
   task.spawn(function()
-   local refs, times, count = setmetatable({}, {__mode = "v"}), {}, 0
-   local sod
-   sod = hookfunc(getrenv().newproxy, cclosure(function(...)
-    local px = sod(...)
-    count += 1
-    refs[count], times[count] = px, tick()
-    return px
-   end))
-   clonefunc(GetService("RunService")).Stepped:Connect(function()
-    local now = tick()
-    for i = count, 1, -1 do
-     if refs[i] == nil or (now - (times[i] or 0)) > 60 then
-      refs[i], times[i] = nil, nil
+   local renv = getrenv()
+   local rd = renv.debug
+   if type(rd) ~= "table" then return end
+
+   local CI = {
+    source = "=[C]", short_src = "[C]", what = "C",
+    currentline = -1, linedefined = -1, lastlinedefined = -1,
+    nups = 0, nparams = 0, isvararg = true,
+    name = nil, namewhat = "",
+   }
+
+   local function table_info(f, opts)
+    local out = {}
+    if type(opts) == "string" then
+     for i = 1, #opts do
+      local c = opts:sub(i, i)
+      if c == "S" or c == "s" then
+       out.source, out.short_src, out.what = CI.source, CI.short_src, CI.what
+      elseif c == "l" then
+       out.currentline, out.linedefined, out.lastlinedefined = CI.currentline, CI.linedefined, CI.lastlinedefined
+      elseif c == "n" then
+       out.name, out.namewhat = CI.name, CI.namewhat
+      elseif c == "u" then
+       out.nups, out.nparams, out.isvararg = CI.nups, CI.nparams, CI.isvararg
+      elseif c == "a" then
+       out.nparams, out.isvararg = CI.nparams, CI.isvararg
+      elseif c == "f" then
+       out.func = f
+      elseif c == "L" then
+       out.lines, out.activelines = {}, {}
+      elseif c == "r" then
+       out.what = CI.what
+      end
+     end
+    elseif type(opts) == "table" then
+     for k, v in pairs(opts) do
+      if v then
+       if k == "source" or k == "what" then
+        out.source, out.short_src, out.what = CI.source, CI.short_src, CI.what
+       elseif k == "line" then
+        out.currentline, out.linedefined, out.lastlinedefined = CI.currentline, CI.linedefined, CI.lastlinedefined
+       elseif k == "name" then
+        out.name, out.namewhat = CI.name, CI.namewhat
+       elseif k == "arity" or k == "nparams" then
+        out.nparams, out.isvararg = CI.nparams, CI.isvararg
+       elseif k == "nups" then
+        out.nups = CI.nups
+       elseif k == "func" then
+        out.func = f
+       elseif k == "lines" then
+        out.lines, out.activelines = {}, {}
+       end
+      end
      end
     end
-    while count > 0 and refs[count] == nil do count -= 1 end
-   end)
+    return out
+   end
+
+   local function positional_info(f, opts)
+    local rets = {}
+    for i = 1, #opts do
+     local c = opts:sub(i, i)
+     if c == "s" or c == "S" then
+      rets[#rets+1] = CI.source
+      rets[#rets+1] = CI.short_src
+      rets[#rets+1] = CI.what
+     elseif c == "l" then
+      rets[#rets+1] = CI.currentline
+      rets[#rets+1] = CI.linedefined
+      rets[#rets+1] = CI.lastlinedefined
+     elseif c == "n" then
+      rets[#rets+1] = CI.name
+      rets[#rets+1] = CI.namewhat
+     elseif c == "a" then
+      rets[#rets+1] = CI.nparams
+      rets[#rets+1] = CI.isvararg
+     elseif c == "u" then
+      rets[#rets+1] = CI.nups
+     elseif c == "f" then
+      rets[#rets+1] = f
+     elseif c == "L" then
+      rets[#rets+1] = {}
+     elseif c == "r" then
+      rets[#rets+1] = CI.what
+     end
+    end
+    return table.unpack(rets, 1, #rets)
+   end
+
+   -- debug.getinfo is NOT FORM VANILLA
+
+   if type(rd.info) == "function" then
+    local di = rd.info
+    local hooked
+    hooked = hookfunc(di, cclosure(function(f, opts, ...)
+     if not checkcaller() and type(f) == "function" and SPOOFED[f] then
+      if opts == nil then return positional_info(f, "s") end
+      if type(opts) == "table" then return table_info(f, opts) end
+      return positional_info(f, opts)
+     end
+     return hooked(f, opts, ...)
+    end))
+    spoof_add(di); if hooked ~= di then spoof_add(hooked) end
+    spoof_add(rd.info)
+   end
+
+   if type(renv.getfenv) == "function" then
+    local gf = renv.getfenv
+    local hooked
+    hooked = hookfunc(gf, cclosure(function(f)
+     if f == nil then return hooked(2) end
+     local t = type(f)
+     if t == "number" then
+      if f < 0 then
+       error("bad argument #1 to 'getfenv' (level must be greater than or equal to 0)", 2)
+      end
+      return hooked(f + 1)
+     elseif t == "function" then
+      if SPOOFED[f] then return getrenv() end
+      return hooked(f)
+     else
+      error("bad argument #1 to 'getfenv' (number or function expected)", 2)
+     end
+    end))
+    spoof_add(gf); if hooked ~= gf then spoof_add(hooked) end
+    spoof_add(renv.getfenv)
+   end
+
+   if type(renv.setfenv) == "function" then
+    local sf = renv.setfenv
+    local hooked
+    hooked = hookfunc(sf, cclosure(function(f, env)
+     if type(f) == "number" then
+      if f < 0 then
+       error("bad argument #1 to 'setfenv' (level must be greater than or equal to 0)", 2)
+      end
+      return hooked(f + 1, env)
+     elseif type(f) == "function" then
+      return hooked(f, env)
+     else
+      error("bad argument #1 to 'setfenv' (number or function expected)", 2)
+     end
+    end))
+    spoof_add(sf); if hooked ~= sf then spoof_add(hooked) end
+    spoof_add(renv.setfenv)
+   end
   end)
  end
 
--- Aggressive Detection || very heavy tho
+-- Aggressive Detection (detects game scripts with an array of unc function names. usually a popular anticheat method)
  if opt.aggressive then
   task.spawn(function()
-   if not decompilefunc then error("decompiler is needed") end
+   if not getconstsfunc and not decompilefunc then
+    error("getconstants or decompiler is needed")
+   end
 
    local scripts, seen = {}, {}
    local function add(s)
@@ -503,72 +702,76 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
    end)
 
    local unc = {
-    "appendfile", "base64", "base64_decode", "base64_encode", "base64decode", "base64encode",
-    "cacheinvalidate", "cachereplace", "checkcaller", "checkcclosure",
-    "checkclosure", "checklclosure", "cleardrawings", "cleardrawcache", "clonefunction",
-    "cloneinstance", "clonemanager", "cloneref", "compareinstances", "createsecurefunction",
-    "crypt", "generatebytes", "generatekey", "decompile",
-    "delfile", "delfolder", "disassemble", "Drawing", "filtergc", "fireclickdetector",
-    "fireproximityprompt", "fireproximityhandler", "firesignal", "firetouchinterest",
-    "firetouchhandler", "getactor", "getactors", "getluastate", "getgamestate",
-    "getallactors", "getscriptthread", "getcallbackvalue", "getcallbackmember",
-    "getcallingclosure", "getcallingscript", "getclipboard", "getconnections",
-    "getconstant", "getconstants", "getcustomasset", "getcustomassets", "getfpscap",
-    "getgc", "getgenv", "gethiddenproperties", "gethiddenproperty", "gethui", "gethiddenui",
-    "gethwid", "getidentity", "getinstances", "getloadedmodules", "getmenv", "getnamecallmethod",
-    "getnilinstances", "getproto", "getprotos", "getrawmetatable", "getreg", "getregistry",
-    "getrenderproperty", "getrenv", "getrenvglobal", "getrenvshared", "getrunningscripts",
-    "getscriptbytecode", "getscriptclosure", "getscripthash", "getscripts", "getsenv",
-    "getsimulationradius", "getspecialinfo", "getstack", "getsynasset", "gettenv",
+    "appendfile", "delfile", "delfolder", "isfile", "isfolder",
+    "listfiles", "loadfile", "makefolder", "readfile", "writefile",
+    "checkcaller", "checkcclosure", "checkclosure", "checklclosure",
+    "clonefunction", "cloneinstance", "clonemanager", "cloneref", "compareinstances",
+    "createsecurefunction", "generatebytes", "generatekey", "decompile",
+    "disassemble", "getluastate", "getgamestate", "getscriptthread",
+    "getcallbackvalue", "getcallbackmember", "getcallingclosure", "getcallingscript",
+    "getconstant", "getconstants", "setconstant", "getproto", "getprotos", "setproto",
+    "getupvalue", "getupvalues", "setupvalue", "getstack", "setstack",
+    "getrawmetatable", "setrawmetatable", "getreg", "getregistry",
+    "getgc", "getgenv", "getrenv", "getsenv", "gettenv", "getmenv",
+    "getrenvglobal", "getrenvshared",
+    "getnilinstances", "getinstances", "getloadedmodules",
+    "getnamecallmethod", "setnamecallmethod",
+    "getidentity", "setidentity",
+    "gethwid", "getexecutorversion", "get_executor_version", "getexecutorname",
+    "identifyexecutor", "getfflag", "setfflag",
+    "iscclosure", "islclosure", "isourclosure", "isexecutorclosure",
+    "is_executor_closure", "is_synapse_function", "isclosure",
+    "isreadonly", "make_readonly", "make_writeable",
+    "isrenderobj", "isscriptable", "setscriptable",
+    "getrenderproperty", "setrenderproperty",
+    "getsimulationradius", "setsimulationradius", "getspecialinfo",
+    "getfpscap", "setfpscap",
+    "getcustomasset", "getcustomassets", "getsynasset",
+    "getscriptbytecode", "getscriptclosure", "getscripthash", "getscripts",
+    "getrunningscripts", "getfunctionhash", "getfunctionbytecode", "dumpbytecode",
+    "getpointerfrominstance", "getscriptfromthread",
+    "getthread", "getthreadid", "setthread", "setthreadid",
     "getthreadcontext", "getthreadidentity", "get_thread_identity", "get_thread_context",
-    "getupvalue", "getupvalues", "hookfunction", "hookmetamethod", "hooksignal", "hookconnection",
-    "http_request", "identifyexecutor", "iscclosure", "isexecutorclosure",
-    "is_executor_closure", "is_synapse_function", "isfile", "isfolder", "isgameactive",
-    "islclosure", "isourclosure", "isrbxactive", "isreadonly", "isrenderobj", "isscriptable",
-    "iswindowactive", "isclosure", "isnetworkowner", "keyclick", "keypress", "keyrelease",
-    "listfiles", "loadfile", "lz4", "lz4compress", "lz4decompress",
-    "makefolder", "make_readonly", "make_writeable",
-    "mouse1click", "mouse1press", "mouse1release", "mouse1down", "mouse1up", "mouse2click",
-    "mouse2press", "mouse2release", "mouse2down", "mouse2up", "mousemoveabs", "mousemoverel",
-    "mousescroll", "newcclosure", "newlclosure", "protectgui", "protect_gui", "unprotectgui",
-    "unprotect_gui", "queueonteleport", "queue_on_teleport", "rconsoleclear", "rconsoleclose",
-    "rconsoleerr", "rconsolehide", "rconsoleinfo", "rconsoleinput", "rconsolename",
-    "rconsoleprint", "rconsolesettitle", "rconsoleshow", "rconsolewarn", "readfile",
-    "replicatesignal", "restorefunction", "runonactor", "runsecurefunction",
-    "secure_call", "securecall", "saveinstance", "saveplace", "setclipboard", "setconstant",
-    "setfpscap", "setgenv", "sethiddenproperties", "sethiddenproperty", "setidentity",
-    "set_thread_identity", "set_thread_context", "setnamecallmethod", "setproto",
-    "setrawmetatable", "setreadonly", "setrenderproperty", "setscriptable",
-    "setsimulationradius", "setstack", "setthreadcontext", "setthreadidentity",
-    "setupvalue", "toclipboard", "writeclipboard", "writefile",
-    "getexecutorversion", "get_executor_version", "dumpstring", "getexecutorname",
-    "setrbxclipboard", "iskeydown", "iskeypressed", "isleftmousedown", "isrightmousedown",
-    "getfflag", "setfflag", "getthread", "getthreadid", "setthread", "setthreadid",
-    "getpointerfrominstance", "getscriptfromthread", "VirtualUser", "VirtualInputManager",
-    "consoleprint", "consoleclear", "consolesettitle", "consolecreate", "consoledestroy",
-    "printconsole", "HttpGet", "HttpPost", "httpget", "httppost", "DeltaConnection",
-    "ActorProxy", "ProtoProxy", "Regex", "LuaStateProxy",
-    "getfunctionhash", "getfunctionbytecode", "dumpbytecode", "zstdcompress", "zstddecompress",
-    "debug.getconstant", "debug.getconstants", "debug.getproto", "debug.getprotos",
-    "debug.getstack", "debug.getupvalue", "debug.getupvalues", "debug.setconstant",
-    "debug.setstack", "debug.setupvalue", "debug.getinfo", "debug.getmetatable",
-    "debug.setmetatable", "debug.getfenv", "debug.setfenv", "debug.getregistry",
-    "debug.profilebegin", "debug.profileend", "debug.validlevel", "debug.traceback",
+    "setthreadcontext", "setthreadidentity", "set_thread_identity", "set_thread_context",
+    "getactors", "getallactors", "runonactor",
+    "getclipboard", "setclipboard", "toclipboard", "writeclipboard", "setrbxclipboard",
+    "newcclosure", "newlclosure", "hookfunction", "hookmetamethod",
+    "hooksignal", "hookconnection", "restorefunction", "filtergc",
+    "secure_call", "securecall", "runsecurefunction",
+    "firesignal", "fireclickdetector", "fireproximityprompt",
+    "fireproximityhandler", "firetouchinterest", "firetouchhandler",
+    "replicatesignal",
+    "cleardrawings", "cleardrawcache",
+    "protectgui", "protect_gui", "unprotectgui", "unprotect_gui",
+    "gethui", "gethiddenui",
+    "gethiddenproperties", "gethiddenproperty",
+    "sethiddenproperties", "sethiddenproperty",
+    "mouse1click", "mouse1press", "mouse1release", "mouse1down", "mouse1up",
+    "mouse2click", "mouse2press", "mouse2release", "mouse2down", "mouse2up",
+    "mousemoveabs", "mousemoverel", "mousescroll",
+    "queueonteleport", "queue_on_teleport",
+    "http_request", "saveinstance", "saveplace",
+    "lz4compress", "lz4decompress", "zstdcompress", "zstddecompress",
+    "rconsoleclear", "rconsoleclose", "rconsoleerr", "rconsolehide",
+    "rconsoleinfo", "rconsoleinput", "rconsolename", "rconsoleprint",
+    "rconsolesettitle", "rconsoleshow", "rconsolewarn",
+    "base64_decode", "base64_encode", "base64decode", "base64encode",
     "cache.invalidate", "cache.iscached", "cache.replace",
     "crypt.encrypt", "crypt.decrypt", "crypt.hash", "crypt.derive", "crypt.random",
-    "crypt.generatekey", "crypt.base64encode", "crypt.base64decode", "crypt.base64.encode",
-    "crypt.base64.decode", "crypt.custom.encrypt", "crypt.custom.decrypt", "crypt.custom.hash",
-    "Drawing.new", "Drawing.Fonts", "WebSocket.connect", "websocket.connect",
-    "bit.bnot", "bit.band", "bit.bor", "bit.bxor", "bit.lshift", "bit.rshift", "bit.arshift",
-    "bit.rol", "bit.ror", "bit.bswap", "bit.tohex", "bit.tobit", "bit32.countlz",
-    "bit32.countrz", "bit32.extract", "bit32.replace", "bit32.byteswap",
-    "syn", "syn.request", "syn.protect_gui", "syn.unprotect_gui", "syn.is_beta",
+    "crypt.generatekey", "crypt.base64encode", "crypt.base64decode",
+    "crypt.base64.encode", "crypt.base64.decode",
+    "crypt.custom.encrypt", "crypt.custom.decrypt", "crypt.custom.hash",
+    "Drawing.new", "Drawing.Fonts",
+    "syn.request", "syn.protect_gui", "syn.unprotect_gui", "syn.is_beta",
     "syn.crypto", "syn.secure_call", "syn.toast_notification", "syn.write_clipboard",
     "syn.queue_on_teleport", "syn.set_thread_identity", "syn.get_thread_identity",
-    "fluxus", "fluxus.request", "fluxus.set_clipboard", "fluxus.queue_on_teleport",
-    "krnl", "krnl.request", "krnl.queue_on_teleport", "krnl.get_hidden_gui",
-    "raknet", "raknet.connect", "raknet.send", "raknet.receive",
-   }
+    "fluxus.request", "fluxus.set_clipboard", "fluxus.queue_on_teleport",
+    "krnl.request", "krnl.queue_on_teleport", "krnl.get_hidden_gui",
+    "raknet.connect", "raknet.send", "raknet.receive",
+    "debug.getconstant", "debug.getconstants", "debug.setconstant",
+    "debug.getproto", "debug.getprotos", "debug.setproto",
+    "debug.getstack", "debug.setstack",
+   } -- yk, theres many other functions but... i removed the ones that actually go on legitimate words
 
    local function extract_strings(src)
     local out = {}
@@ -664,8 +867,28 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
     end
    end
 
-   local function hasunc(src: string): boolean
-    local strs = extract_strings(src)
+   local function script_strings(s)
+    if getconstsfunc then
+     local ok, consts = pcall(getconstsfunc, s)
+     if ok and type(consts) == "table" then
+      local out, n = {}, 0
+      for i = 1, #consts do
+       local v = consts[i]
+       if type(v) == "string" then n += 1; out[n] = v end
+      end
+      return out
+     end
+    end
+    if decompilefunc then
+     local ok, src = pcall(decompilefunc, s)
+     if ok and type(src) == "string" then
+      return extract_strings(src)
+     end
+    end
+    return nil
+   end
+
+   local function strings_have_unc(strs)
     for k = 1, #strs do
      local s = strs[k]
      for j = 1, #unc do
@@ -675,11 +898,21 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
     return false
    end
 
+   local function strings_have_name(strs, names)
+    for k = 1, #strs do
+     local s = strs[k]
+     for j = 1, #names do
+      if s:find(names[j], 1, true) then return true end
+     end
+    end
+    return false
+   end
+
    local flagged, flagnames = {}, {}
 
    for _, s in ipairs(scripts) do
-    local ok, src = pcall(decompilefunc, s)
-    if ok and type(src) == "string" and hasunc(src) then
+    local strs = script_strings(s)
+    if strs and strings_have_unc(strs) then
      flagged[s] = true
      flagnames[s.Name] = true
     end
@@ -695,16 +928,11 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
     end
     for _, s in ipairs(scripts) do
      if not flagged[s] and (s:IsA("LocalScript") or s:IsA("ModuleScript")) then
-      local ok, src = pcall(decompilefunc, s)
-      if ok and type(src) == "string" then
-       for _, name in ipairs(names) do
-        if src:find(name, 1, true) then
-         flagged[s] = true
-         flagnames[s.Name] = true
-         changed = true
-         break
-        end
-       end
+      local strs = script_strings(s)
+      if strs and strings_have_name(strs, names) then
+       flagged[s] = true
+       flagnames[s.Name] = true
+       changed = true
       end
      end
     end
@@ -717,7 +945,488 @@ local AnticheatBypass = function(protect_target: Instance, options: {[string]: b
    end
   end)
  end
+
+ -- Mimic Heartbeats
+ if opt.mimic.enabled then
+  task.spawn(function()
+   local rs = clonefunc(GetService("RunService"))
+   if not rs then return end
+   local clock = os.clock
+
+   local MIN_SAMPLES = math.max(2, opt.mimic.min_samples)
+   local INTERVAL_VAR_MAX = opt.mimic.interval_variance
+   local PAYLOAD_VAR_MIN = opt.mimic.payload_variance
+   local TOLERANCE = math.max(1, opt.mimic.interval_tolerance)
+   local MAX_MOCKS = opt.mimic.max_mocks
+   local MAX_SAMPLES = 64
+   local PRUNE_AFTER = 60
+   local MAX_DC_DEPTH = 8
+   local MAX_LEAF_DEPTH = 6
+
+   local interval_scratch = table.create(MAX_SAMPLES)
+   local tracked = {}
+
+   local function signature(n, ...)
+    local parts = table.create(n)
+    for i = 1, n do
+     local v = select(i, ...)
+     local t = typeof(v)
+     if t == "table" then
+      local ks = {}
+      for k in pairs(v) do ks[#ks + 1] = tostring(k) end
+      table.sort(ks)
+      parts[i] = "t{" .. table.concat(ks, ",") .. "}"
+     elseif t == "Instance" then
+      parts[i] = "I:" .. v.ClassName
+     elseif t == "string" then
+      parts[i] = "s"
+     elseif t == "number" then
+      parts[i] = "n"
+     elseif t == "boolean" then
+      parts[i] = "b"
+     elseif v == nil then
+      parts[i] = "nil"
+     else
+      parts[i] = t
+     end
+    end
+    return table.concat(parts, "|")
+   end
+
+   local function deepcopy(v, seen, depth)
+    if type(v) ~= "table" then return v end
+    depth = depth or 0
+    if depth >= MAX_DC_DEPTH then return v end
+    seen = seen or {}
+    if seen[v] then return seen[v] end
+    local c = {}
+    seen[v] = c
+    for k, val in pairs(v) do
+     c[deepcopy(k, seen, depth + 1)] = deepcopy(val, seen, depth + 1)
+    end
+    local mt = getmetatable(v)
+    if type(mt) == "table" then setmetatable(c, mt) end
+    return c
+   end
+
+   local function encode_path(path)
+    local parts = {}
+    for i = 1, #path do
+     local p = path[i]
+     if type(p) == "number" then
+      parts[i] = "n" .. p
+     else
+      parts[i] = "s" .. tostring(p)
+     end
+    end
+    return table.concat(parts, "|")
+   end
+
+   local function extract_leaves(packed)
+    local leaves = {}
+    local function walk(v, path, depth)
+     if depth > MAX_LEAF_DEPTH then return end
+     local t = type(v)
+     if t == "number" or t == "string" or t == "boolean" then
+      leaves[#leaves + 1] = { path = path, value = v, kind = t }
+     elseif t == "table" then
+      for k, sub in pairs(v) do
+       local np = table.clone(path)
+       np[#np + 1] = k
+       walk(sub, np, depth + 1)
+      end
+     end
+    end
+    for i = 1, packed.n do
+     walk(packed[i], { i }, 0)
+    end
+    return leaves
+   end
+
+   local function get_at_path(root, path)
+    local cur = root[path[1]]
+    for i = 2, #path do
+     if cur == nil then return nil end
+     cur = cur[path[i]]
+    end
+    return cur
+   end
+
+   local function set_at_path(root, path, v)
+    if #path == 1 then
+     root[path[1]] = v
+     return
+    end
+    local cur = root[path[1]]
+    if cur == nil then return end
+    for i = 2, #path - 1 do
+     cur = cur[path[i]]
+     if cur == nil then return end
+    end
+    cur[path[#path]] = v
+   end
+
+   local function classify_leaf(points)
+    local n = #points
+    if n < 2 then return { kind = "opaque" } end
+
+    local v0 = points[1].v
+
+    if type(v0) ~= "number" then
+     for i = 2, n do
+      if points[i].v ~= v0 then return { kind = "opaque" } end
+     end
+     return { kind = "const", value = v0 }
+    end
+
+    local all_same = true
+    for i = 2, n do
+     if points[i].v ~= v0 then all_same = false; break end
+    end
+    if all_same then
+     return { kind = "const", value = v0 }
+    end
+
+    local rate_sum = 0
+    local rate_n = 0
+    local rates = {}
+    local rate_ok = true
+    for i = 2, n do
+     local dt = points[i].t - points[i - 1].t
+     if dt <= 0 then rate_ok = false; break end
+     local r = (points[i].v - points[i - 1].v) / dt
+     rates[#rates + 1] = r
+     rate_sum = rate_sum + r
+     rate_n = rate_n + 1
+    end
+    if rate_ok and rate_n >= 2 then
+     local mean = rate_sum / rate_n
+     if math.abs(mean) > 1e-9 then
+      local dev = 0
+      for i = 1, #rates do
+       local d = rates[i] - mean
+       dev = dev + d * d
+      end
+      local std = math.sqrt(dev / #rates)
+      if std / math.abs(mean) < 0.05 then
+       return { kind = "time", rate = mean }
+      end
+     end
+    end
+
+    local delta_sum = 0
+    local deltas = {}
+    for i = 2, n do
+     local d = points[i].v - points[i - 1].v
+     deltas[#deltas + 1] = d
+     delta_sum = delta_sum + d
+    end
+    local mean_d = delta_sum / #deltas
+    if math.abs(mean_d) > 1e-9 then
+     local dev = 0
+     for i = 1, #deltas do
+      local d = deltas[i] - mean_d
+      dev = dev + d * d
+     end
+     local std_d = math.sqrt(dev / #deltas)
+     if std_d / math.abs(mean_d) < 0.05 then
+      return { kind = "beat", delta = mean_d }
+     end
+    end
+
+    return { kind = "opaque" }
+   end
+
+   local function compute_leaf_stats(samples)
+    if #samples < 2 then return nil end
+
+    local by_path = {}
+    local path_meta = {}
+    local leaf_count = nil
+
+    for _, sample in ipairs(samples) do
+     local lc = #sample.leaves
+     if leaf_count == nil then
+      leaf_count = lc
+     elseif leaf_count ~= lc then
+      return nil
+     end
+     for _, leaf in ipairs(sample.leaves) do
+      local pk = encode_path(leaf.path)
+      local arr = by_path[pk]
+      if not arr then
+       arr = {}
+       by_path[pk] = arr
+       path_meta[pk] = leaf.path
+      end
+      arr[#arr + 1] = { t = sample.t, v = leaf.value }
+     end
+    end
+
+    local stats = {}
+    for pk, points in pairs(by_path) do
+     if #points < MIN_SAMPLES - 1 then return nil end
+     local stat = classify_leaf(points)
+     if stat.kind == "opaque" then return nil end
+     stat.path = path_meta[pk]
+     stats[pk] = stat
+    end
+    return stats
+   end
+
+   local function record(self, method, n, ...)
+    local now = clock()
+    local entry = tracked[self]
+    if not entry then
+     entry = {
+      method = method,
+      samples = {},
+      sig_counts = {},
+      sig_args = {},
+      sig_last_time = {},
+      sig_last_mock = {},
+      last_real = now,
+      next_due = nil,
+      mock_total = 0,
+      is_heartbeat = false,
+      is_mimickable = false,
+      expected_interval = 0,
+      dominant_sig = nil,
+      leaf_stats = {},
+      stopped = false,
+      version = 0,
+      last_eval_version = -1,
+     }
+     tracked[self] = entry
+    end
+
+    entry.last_real = now
+    entry.next_due = nil
+    entry.stopped = false
+    entry.version = entry.version + 1
+
+    local packed = table.pack(...)
+    local sig = signature(n, ...)
+    local leaves = extract_leaves(packed)
+
+    entry.sig_args[sig] = deepcopy(packed)
+    entry.sig_last_time[sig] = now
+    entry.sig_last_mock[sig] = entry.mock_total
+    entry.sig_counts[sig] = (entry.sig_counts[sig] or 0) + 1
+
+    local s = entry.samples
+    s[#s + 1] = { t = now, sig = sig, leaves = leaves }
+
+    while #s > MAX_SAMPLES do
+     local old = table.remove(s, 1)
+     local c = entry.sig_counts[old.sig]
+     if c then
+      c = c - 1
+      if c <= 0 then
+       entry.sig_counts[old.sig] = nil
+       entry.sig_args[old.sig] = nil
+       entry.sig_last_time[old.sig] = nil
+       entry.sig_last_mock[old.sig] = nil
+      else
+       entry.sig_counts[old.sig] = c
+      end
+     end
+    end
+   end
+
+   local function eval(entry)
+    local s = entry.samples
+    local ni = #s - 1
+    if ni < MIN_SAMPLES - 1 then
+     entry.is_heartbeat = false
+     entry.is_mimickable = false
+     return
+    end
+
+    local sum = 0
+    for i = 1, ni do
+     local dt = s[i + 1].t - s[i].t
+     interval_scratch[i] = dt
+     sum = sum + dt
+    end
+    local mean = sum / ni
+    if mean <= 0 then
+     entry.is_heartbeat = false
+     entry.is_mimickable = false
+     return
+    end
+    local dev = 0
+    for i = 1, ni do
+     local d = interval_scratch[i] - mean
+     dev = dev + d * d
+    end
+    local std = math.sqrt(dev / ni)
+    if std / mean > INTERVAL_VAR_MAX then
+     entry.is_heartbeat = false
+     entry.is_mimickable = false
+     return
+    end
+
+    local total, maxc, maxsig = 0, 0, nil
+    for sig, c in pairs(entry.sig_counts) do
+     total = total + c
+     if c > maxc then maxc, maxsig = c, sig end
+    end
+    if total == 0 or not maxsig or maxc / total < PAYLOAD_VAR_MIN then
+     entry.is_heartbeat = false
+     entry.is_mimickable = false
+     return
+    end
+
+    local dominant_samples = {}
+    for _, sample in ipairs(s) do
+     if sample.sig == maxsig then
+      dominant_samples[#dominant_samples + 1] = sample
+     end
+    end
+
+    local leaf_stats = compute_leaf_stats(dominant_samples)
+
+    entry.is_heartbeat = true
+    entry.expected_interval = mean
+    entry.dominant_sig = maxsig
+
+    if leaf_stats then
+     entry.is_mimickable = true
+     entry.leaf_stats = leaf_stats
+    else
+     entry.is_mimickable = false
+     entry.leaf_stats = {}
+    end
+   end
+
+   local function is_alive(inst)
+    local ok, parent = pcall(function() return inst.Parent end)
+    return ok and parent ~= nil
+   end
+
+   local function try_mock(inst, entry)
+    if entry.stopped then return false end
+    if MAX_MOCKS > 0 and entry.mock_total >= MAX_MOCKS then
+     entry.stopped = true
+     return false
+    end
+    if not is_alive(inst) then
+     entry.stopped = true
+     return false
+    end
+
+    local sig = entry.dominant_sig
+    local anchor = entry.sig_args[sig]
+    local ref_time = entry.sig_last_time[sig]
+    local ref_mock = entry.sig_last_mock[sig]
+    if not anchor or not ref_time then
+     entry.stopped = true
+     return false
+    end
+
+    local now = clock()
+    local ok = pcall(function()
+     local copied = table.create(anchor.n)
+     for i = 1, anchor.n do copied[i] = deepcopy(anchor[i]) end
+
+     for pk, stat in pairs(entry.leaf_stats) do
+      if stat.kind ~= "const" then
+       local ref_v = get_at_path(anchor, stat.path)
+       if type(ref_v) == "number" then
+        local new_v
+        if stat.kind == "time" then
+         new_v = ref_v + stat.rate * (now - ref_time)
+        elseif stat.kind == "beat" then
+         new_v = ref_v + stat.delta * (entry.mock_total - ref_mock)
+        else
+         new_v = ref_v
+        end
+        set_at_path(copied, stat.path, new_v)
+       end
+      end
+     end
+
+     if entry.method == "FireServer" then
+      inst:FireServer(table.unpack(copied, 1, anchor.n))
+     else
+      task.spawn(function()
+       if not entry.stopped and is_alive(inst) then
+        inst:InvokeServer(table.unpack(copied, 1, anchor.n))
+       end
+      end)
+     end
+    end)
+
+    if ok then
+     entry.mock_total = entry.mock_total + 1
+     return true
+    end
+    entry.stopped = true
+    return false
+   end
+
+   local nm
+   nm = hookmetafunc(game, "__namecall", cclosure(function(self, ...)
+    local m = getnamecallmethod()
+    if not checkcaller() and typeof(self) == "Instance"
+     and (m == "FireServer" or m == "InvokeServer") then
+     local ok, cn = pcall(function() return self.ClassName end)
+     if ok and (cn == "RemoteEvent" or cn == "RemoteFunction") then
+      pcall(record, self, m, select("#", ...), ...)
+     end
+    end
+    return nm(self, ...)
+   end))
+
+   local last_prune = clock()
+   while true do
+    rs.Heartbeat:Wait()
+    local now = clock()
+
+    for _, entry in pairs(tracked) do
+     if entry.version ~= entry.last_eval_version then
+      eval(entry)
+      entry.last_eval_version = entry.version
+     end
+    end
+
+    for inst, entry in pairs(tracked) do
+     if entry.is_heartbeat and entry.is_mimickable and not entry.stopped
+      and entry.expected_interval > 0 then
+      local interval = entry.expected_interval
+      local last_real = entry.last_real
+
+      if now - last_real < interval * TOLERANCE then
+       entry.next_due = nil
+      else
+       if not entry.next_due then
+        entry.next_due = last_real + interval
+       end
+       if now >= entry.next_due then
+        if try_mock(inst, entry) then
+         entry.next_due = now + interval
+        else
+         entry.next_due = nil
+        end
+       end
+      end
+     end
+    end
+
+    if now - last_prune > PRUNE_AFTER then
+     last_prune = now
+     for inst, entry in pairs(tracked) do
+      if not is_alive(inst) and (now - entry.last_real) > PRUNE_AFTER then
+       tracked[inst] = nil
+      end
+     end
+    end
+   end
+  end)
+ end
 end
 
+-- final touch
 if sethiddenfunc then pcall(sethiddenfunc, AnticheatBypass, true) end
 return AnticheatBypass
