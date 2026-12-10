@@ -29,24 +29,25 @@ if not hookfunc then error("hookfunction is required") end
 -- spoof thing
 local SPOOFED = setmetatable({}, { __mode = "k" })
 
-local function spoof_add(f)
+local function SpoofAdd(f)
  if type(f) == "function" then SPOOFED[f] = true end
 end
 
-local function spoof_hook(orig, wrapper, live_getter)
+local function SpoofHook(orig, wrapper, live_getter)
  local hooked = hookfunc(orig, wrapper)
- spoof_add(orig)
- if hooked ~= orig then spoof_add(hooked) end
+ SpoofAdd(orig)
+ if hooked ~= orig then SpoofAdd(hooked) end
  if live_getter then
   local ok, live = pcall(live_getter)
-  if ok then spoof_add(live) end
+  if ok then SpoofAdd(live) end
  end
  return hooked
 end
 
--- recommended defaults
+-- defaults
 local def = {
  adonis = true,
+ remote_anticheat = false,
  hide_client_logs = false,
  gc_spoof = true,
  gc_variance = 250,
@@ -71,25 +72,51 @@ local def = {
  options: tweak it if so
 ]]
 --// [SPOOFER & BYPASSER] \\--
-local AnticheatBypass = function(protect_target: Instance?, options: {[string]: boolean | number}?): ()
+local AntiCheat = function(protect_target: Instance?, options: {[string]: boolean | number}?): ()
  options = options or {}
 
- local opt = {}
- for k, default in def do
-  local u = options[k]
-  if u == nil then
-   opt[k] = default
-  elseif type(default) == "number" then
-   u = tonumber(u)
-   opt[k] = (u and u >= 0) and math.floor(u) or default
-  else
-   opt[k] = u and true or false
+ local function merge_opts(options, def)
+  local opt = {}
+  for k, default in pairs(def) do
+   local u = options[k]
+   if type(default) == "table" then
+    opt[k] = merge_opts(type(u) == "table" and u or {}, default)
+   elseif u == nil then
+    opt[k] = default
+   elseif type(default) == "number" then
+    u = tonumber(u)
+    opt[k] = (u and u >= 0) and u or default
+   else
+    opt[k] = u and true or false
+   end
   end
+  return opt
  end
+ 
+ local opt = merge_opts(options, def)
 
  repeat
   task.wait()
  until game:IsLoaded()
+
+ local namecall_handlers = {}
+ local function __namecall(fn)
+  namecall_handlers[#namecall_handlers + 1] = fn
+ end
+
+ local original_nm
+ original_nm = hookmetafunc(game, "__namecall", cclosure(function(self, ...)
+  if not checkcaller() then
+   local m = getnamecallmethod()
+   for i = 1, #namecall_handlers do
+    local packed = namecall_handlers[i](self, m, original_nm, ...)
+    if packed then
+     return table.unpack(packed, 1, packed.n)
+    end
+   end
+  end
+  return original_nm(self, ...)
+ end))
 
  -- Adonis Bypass
  if opt.adonis then
@@ -101,13 +128,13 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
      local b = rawget(v, "Kill") or rawget(v, "Kick")
      if typeof(a) == "function" and not x then
       x = a
-      spoof_hook(x, cclosure(function()
+      SpoofHook(x, cclosure(function()
        return true
       end))
      end
      if rawget(v, "Variables") and rawget(v, "Process") and typeof(b) == "function" and not y then
       y = b
-      spoof_hook(y, cclosure(function()
+      SpoofHook(y, cclosure(function()
        return
       end))
      end
@@ -116,7 +143,7 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
    local rd = getrenv().debug
    if rd and rd.info then
     local o
-    o = spoof_hook(rd.info, cclosure(function(...)
+    o = SpoofHook(rd.info, cclosure(function(...)
      local a = ...
      if x and a == x then
       return coroutine.yield(coroutine.running())
@@ -124,6 +151,65 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
      return o(...)
     end))
    end
+  end)
+ end
+
+ -- Remote Anticheat Bypass
+ if opt.remote_anticheat then
+  task.spawn(function()
+   local flagged = {}
+
+   local STRONG = {
+    "exploit", "cheat", "hack", "noclip", "tamper",
+    "bypass", "violat", "unauthor", "suspicious", "detected",
+   }
+
+   local VERBS = { "remov", "delet", "modif" }
+   local TARGETS = {
+    "game component", "component", "humanoid",
+    "script", "map", "value", "part", "body",
+   }
+
+   local function has_any(s, list)
+    for i = 1, #list do
+     if s:find(list[i], 1, true) then return true end
+    end
+    return false
+   end
+
+   local function is_report_payload(v)
+    if type(v) ~= "string" then return false end
+    local lv = string.lower(v)
+    if has_any(lv, STRONG) then return true end
+    if has_any(lv, VERBS) and has_any(lv, TARGETS) then return true end
+    return false
+   end
+
+   __namecall(function(self, m, orig, ...)
+    if typeof(self) ~= "Instance" then return nil end
+    if m ~= "FireServer" and m ~= "InvokeServer" then return nil end
+
+    local args = table.pack(...)
+    if args.n < 1 then return nil end
+
+    local v = args[1]
+
+    if args.n == 1 and v == 1 then
+     flagged[self] = true
+     return nil
+    end
+    if v == 2 then
+     if args.n == 1 or flagged[self] then
+      return table.pack()
+     end
+    end
+
+    if is_report_payload(v) then
+     return table.pack()
+    end
+
+    return nil
+   end)
   end)
  end
 
@@ -148,7 +234,7 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
 
     if type(genv.print) == "function" then
      local np
-     np = spoof_hook(genv.print, cclosure(function(...)
+     np = SpoofHook(genv.print, cclosure(function(...)
       if checkcaller() then
        local n = select("#", ...)
        for i = 1, n do track(tostring((select(i, ...)))) end
@@ -158,7 +244,7 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
     end
     if type(genv.warn) == "function" then
      local nw
-     nw = spoof_hook(genv.warn, cclosure(function(...)
+     nw = SpoofHook(genv.warn, cclosure(function(...)
       if checkcaller() then
        local n = select("#", ...)
        for i = 1, n do track(tostring((select(i, ...)))) end
@@ -168,7 +254,7 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
     end
     if type(genv.error) == "function" then
      local ne
-     ne = spoof_hook(genv.error, cclosure(function(msg, ...)
+     ne = SpoofHook(genv.error, cclosure(function(msg, ...)
       if checkcaller() then track(tostring(msg)) end
       return ne(msg, ...)
      end))
@@ -206,7 +292,7 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
       if type(f) == "function" and not seen[f] then
        seen[f] = true
        local nh
-       nh = spoof_hook(f, cclosure(function(msg, ...)
+       nh = SpoofHook(f, cclosure(function(msg, ...)
         if isours(msg) then return end
         return nh(msg, ...)
        end))
@@ -214,42 +300,38 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
      end
     end)
 
-    local glm
-    glm = hookmetafunc(game, "__namecall", cclosure(function(self, ...)
-     local m = getnamecallmethod()
-     if not checkcaller() then
-      if self == ls and (m == "GetLogHistory" or m == "getloghistory") then
-       return filter(glm(self, ...))
-      end
-      if self == msgout then
-       if m == "Connect" or m == "connect" or m == "Once" or m == "once" then
-        local cb = ...
-        if type(cb) == "function" then
-         return glm(self, cclosure(function(msg, ...)
-          if isours(msg) then return end
-          return cb(msg, ...)
-         end), select(2, ...))
-        end
-       elseif m == "Wait" or m == "wait" then
-        while true do
-         local packed = table.pack(glm(self, ...))
-         if not isours(packed[1]) then
-          return table.unpack(packed, 1, packed.n)
-         end
-        end
-       end
-      end
-     end
-     return glm(self, ...)
-    end))
-
     if type(ls.GetLogHistory) == "function" then
      local glh
-     glh = spoof_hook(ls.GetLogHistory, cclosure(function(self, ...)
+     glh = SpoofHook(ls.GetLogHistory, cclosure(function(self, ...)
       if checkcaller() then return glh(self, ...) end
       return filter(glh(self, ...))
      end))
     end
+
+    __namecall(function(self, m, orig, ...)
+     if self == ls and (m == "GetLogHistory" or m == "getloghistory") then
+      return table.pack(filter(orig(self, ...)))
+     end
+     if self == msgout then
+      if m == "Connect" or m == "connect" or m == "Once" or m == "once" then
+       local cb = ...
+       if type(cb) == "function" then
+        return table.pack(orig(self, cclosure(function(msg, ...)
+         if isours(msg) then return end
+         return cb(msg, ...)
+        end), select(2, ...)))
+       end
+      elseif m == "Wait" or m == "wait" then
+       while true do
+        local packed = table.pack(orig(self, ...))
+        if not isours(packed[1]) then
+         return packed
+        end
+       end
+      end
+     end
+     return nil
+    end)
    end)
   end)
  end
@@ -270,8 +352,9 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
    end
    task.wait(0.5)
 
-   local real_gcinfo = getrenv().gcinfo
-   local real_collect = getrenv().collectgarbage
+   local renv = getrenv()
+   local real_gcinfo = renv.gcinfo
+   local real_collect = renv.collectgarbage
 
    local wobble_amp = math.max((opt.gc_variance or 250) * 0.3, 4)
    local wobble_phase, wobble = 0, 0
@@ -289,14 +372,21 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
    end
 
    local o1, o2
+   local o1_ready = false
+   local last_real = real_gcinfo()
 
-   local function spoof_int()
-    return floor(o1() * hidden_scale + wobble)
+   local function real_value()
+    if o1_ready and o1 then return o1() end
+    return last_real
    end
 
-   local last_real = real_gcinfo()
+   local function spoof_int()
+    return floor(real_value() * hidden_scale + wobble)
+   end
+
    rs.Stepped:Connect(function()
     frame_counter += 1
+    if not o1_ready or not o1 then return end
     local real_now = o1()
     local delta = real_now - last_real
     last_real = real_now
@@ -306,17 +396,20 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
     wobble = tri * wobble_amp
    end)
 
-   o1 = spoof_hook(real_gcinfo, cclosure(function(...)
+   o1 = SpoofHook(real_gcinfo, cclosure(function(...)
     if not checkcaller() then
      return spoof_int()
     end
-    return o1(...)
+    if o1_ready and o1 then return o1(...) end
+    return last_real
    end))
+   o1_ready = (o1 ~= nil)
 
-   o2 = spoof_hook(real_collect, cclosure(function(arg, ...)
+   o2 = SpoofHook(real_collect, cclosure(function(arg, ...)
     if not checkcaller() and arg == "count" then
      return spoof_int() + current_frac()
     end
+    if not o2 then return 0 end
     local s, r = pcall(o2, arg, ...)
     return s and r or 0
    end))
@@ -355,7 +448,7 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
     return spoofed
    end
 
-   o_total = spoof_hook(orig_total, cclosure(function(self, ...)
+   o_total = SpoofHook(orig_total, cclosure(function(self, ...)
     if not checkcaller() then
      if not tracking_on() then return 0 end
      return scale_num(o_total(self, ...))
@@ -363,7 +456,7 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
     return o_total(self, ...)
    end))
 
-   o_tag = spoof_hook(orig_tag, cclosure(function(self, tag, ...)
+   o_tag = SpoofHook(orig_tag, cclosure(function(self, tag, ...)
     if not checkcaller() then
      if not tracking_on() then return 0 end
      return scale_num(o_tag(self, tag, ...))
@@ -371,7 +464,7 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
     return o_tag(self, tag, ...)
    end))
 
-   o_all = spoof_hook(orig_all, cclosure(function(self, ...)
+   o_all = SpoofHook(orig_all, cclosure(function(self, ...)
     if not checkcaller() then
      if not tracking_on() then return {} end
      return scale_table(o_all(self, ...))
@@ -379,23 +472,21 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
     return o_all(self, ...)
    end))
 
-   local mbp
-   mbp = hookmetafunc(game, "__namecall", cclosure(function(self, ...)
-    local m = getnamecallmethod()
-    if not checkcaller() and typeof(self) == "Instance" and self.ClassName == "Stats" then
+   __namecall(function(self, m, orig, ...)
+    if typeof(self) == "Instance" and self.ClassName == "Stats" then
      if m == "GetTotalMemoryUsageMb" or m == "getTotalMemoryUsageMb" then
-      if not tracking_on() then return 0 end
-      return scale_num(o_total(self, ...))
+      if not tracking_on() then return table.pack(0) end
+      return table.pack(scale_num(o_total(self, ...)))
      elseif m == "GetMemoryUsageMbForTag" or m == "getMemoryUsageMbForTag" then
-      if not tracking_on() then return 0 end
-      return scale_num(o_tag(self, ...))
+      if not tracking_on() then return table.pack(0) end
+      return table.pack(scale_num(o_tag(self, ...)))
      elseif m == "GetMemoryUsageMbAllCategories" or m == "getMemoryUsageMbAllCategories" then
-      if not tracking_on() then return {} end
-      return scale_table(o_all(self, ...))
+      if not tracking_on() then return table.pack({}) end
+      return table.pack(scale_table(o_all(self, ...)))
      end
     end
-    return mbp(self, ...)
-   end))
+    return nil
+   end)
   end)
  end
 
@@ -476,25 +567,25 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
     return false
    end
 
-   local cpb
-   cpb = hookmetafunc(game, "__namecall", cclosure(function(self, a, ...)
-    local m = getnamecallmethod()
-    if not checkcaller() and (m == "preloadAsync" or m == "PreloadAsync")
-     and self.ClassName == "ContentProvider" and type(a) == "table"
-     and needs_expand(a) then
-     return cpb(self, expand(a), ...)
-    end
-    return cpb(self, a, ...)
-   end))
-
    local plb
-   plb = spoof_hook(cnt.PreloadAsync, cclosure(function(a, b, c)
+   plb = SpoofHook(cnt.PreloadAsync, cclosure(function(a, b, c)
     if not checkcaller() and typeof(a) == "Instance" and type(b) == "table"
      and needs_expand(b) then
      return plb(a, expand(b), c)
     end
     return plb(a, b, c)
    end))
+
+   __namecall(function(self, m, orig, ...)
+    if (m == "preloadAsync" or m == "PreloadAsync")
+     and typeof(self) == "Instance" and self.ClassName == "ContentProvider" then
+     local a = ...
+     if type(a) == "table" and needs_expand(a) then
+      return table.pack(orig(self, expand(a), select(2, ...)))
+     end
+    end
+    return nil
+   end)
   end)
  end
 
@@ -503,22 +594,21 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
   task.spawn(function()
    if not protect_target then return end
    local idf = clonefunc(game).IsDescendantOf
-   local tbb
-   tbb = hookmetafunc(game, "__namecall", cclosure(function(self, ...)
-    local m = getnamecallmethod()
-    if not checkcaller() and typeof(self) == "Instance"
+
+   __namecall(function(self, m, orig, ...)
+    if typeof(self) == "Instance"
      and m == "GetFocusedTextBox" and self.ClassName == "UserInputService" then
-     local tb = tbb(self, ...)
+     local tb = orig(self, ...)
      if tb and typeof(tb) == "Instance" then
-      if not protect_target then return tbb(self, ...) end
       local ok, e = pcall(idf, tb, protect_target)
       if not ok and (type(e) == "string" and e:find("current identity", 1, true) or tostring(e):find("current identity", 1, true)) then
-       return nil
+       return table.pack(nil)
       end
      end
+     return table.pack(tb)
     end
-    return tbb(self, ...)
-   end))
+    return nil
+   end)
   end)
  end
 
@@ -627,8 +717,8 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
      end
      return hooked(f, opts, ...)
     end))
-    spoof_add(di); if hooked ~= di then spoof_add(hooked) end
-    spoof_add(rd.info)
+    SpoofAdd(di); if hooked ~= di then SpoofAdd(hooked) end
+    SpoofAdd(rd.info)
    end
 
    if type(renv.getfenv) == "function" then
@@ -649,8 +739,8 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
       error("bad argument #1 to 'getfenv' (number or function expected)", 2)
      end
     end))
-    spoof_add(gf); if hooked ~= gf then spoof_add(hooked) end
-    spoof_add(renv.getfenv)
+    SpoofAdd(gf); if hooked ~= gf then SpoofAdd(hooked) end
+    SpoofAdd(renv.getfenv)
    end
 
    if type(renv.setfenv) == "function" then
@@ -668,13 +758,19 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
       error("bad argument #1 to 'setfenv' (number or function expected)", 2)
      end
     end))
-    spoof_add(sf); if hooked ~= sf then spoof_add(hooked) end
-    spoof_add(renv.setfenv)
+    SpoofAdd(sf); if hooked ~= sf then SpoofAdd(hooked) end
+    SpoofAdd(renv.setfenv)
    end
   end)
  end
 
--- Aggressive Detection (detects game scripts with an array of unc function names. usually a popular anticheat method)
+ --[[
+  Aggressive Detection
+  --------------------
+  detects game scripts with an array of unc function names
+  usually a popular anticheat method
+  and detects others i guess
+ ]]
  if opt.aggressive then
   task.spawn(function()
    if not getconstsfunc and not decompilefunc then
@@ -694,7 +790,6 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
      if v:IsA("LuaSourceContainer") then add(v) end
     end
    end)
-
    pcall(function()
     for _, v in ipairs(getnilinstances()) do
      if v:IsA("LuaSourceContainer") then add(v) end
@@ -771,7 +866,7 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
     "debug.getconstant", "debug.getconstants", "debug.setconstant",
     "debug.getproto", "debug.getprotos", "debug.setproto",
     "debug.getstack", "debug.setstack",
-   } -- yk, theres many other functions but... i removed the ones that actually go on legitimate words
+   }
 
    local function extract_strings(src)
     local out = {}
@@ -909,7 +1004,6 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
    end
 
    local flagged, flagnames = {}, {}
-
    for _, s in ipairs(scripts) do
     local strs = script_strings(s)
     if strs and strings_have_unc(strs) then
@@ -937,6 +1031,163 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
      end
     end
    end
+
+   local T1 = {
+    "exploit", "noclip", "tamper", "aimbot", "autofarm",
+    "killaura", "kill aura", "wallhack", "wall hack",
+    "triggerbot", "trigger bot", "godmode", "god mode",
+    "speedhack", "speed hack", "flyhack", "fly hack",
+   }
+   local T2 = {
+    "cheat", "hack", "violat", "unauthor", "suspicious",
+    "malicious", "illegitimate", "illegal",
+   }
+   local T3 = {
+    "detected", "detecting", "detection", "alert", "flag",
+    "flagged", "banned", "banning", "reject", "blacklist",
+    "watchlist", "blocklist",
+   }
+   local REPORT_METHODS = {
+    "FireServer", "InvokeServer", "FireAllClients",
+   }
+   local DETECT_PROPS = {
+    "WalkSpeed", "HipHeight", "JumpPower",
+    "HumanoidStateType", "GetState",
+   }
+
+   local function hit_tier(lowered, words)
+    local n = 0
+    for i = 1, #lowered do
+     local s = lowered[i]
+     for j = 1, #words do
+      if s:find(words[j], 1, true) then n = n + 1; break end
+     end
+    end
+    return n
+   end
+
+   local function classify(consts)
+    local lowered, ln = {}, 0
+    for i = 1, #consts do
+     local v = consts[i]
+     if type(v) == "string" and #v > 0 then
+      ln = ln + 1; lowered[ln] = string.lower(v)
+     end
+    end
+
+    local t1 = hit_tier(lowered, T1)
+    local t2 = hit_tier(lowered, T2)
+    local t3 = hit_tier(lowered, T3)
+
+    local distinct = 0
+    for i = 1, #lowered do
+     local s = lowered[i]
+     local hit = false
+     for j = 1, #T1 do if s:find(T1[j], 1, true) then hit = true; break end end
+     if not hit then for j = 1, #T2 do if s:find(T2[j], 1, true) then hit = true; break end end end
+     if not hit then for j = 1, #T3 do if s:find(T3[j], 1, true) then hit = true; break end end end
+     if hit then distinct = distinct + 1 end
+    end
+
+    local has_fire = false
+    for i = 1, #consts do
+     local v = consts[i]
+     if type(v) == "string" then
+      for j = 1, #REPORT_METHODS do
+       if v:find(REPORT_METHODS[j], 1, true) then has_fire = true; break end
+      end
+     end
+     if has_fire then break end
+    end
+
+    local prop_score = 0
+    for i = 1, #consts do
+     local v = consts[i]
+     if type(v) == "string" then
+      for j = 1, #DETECT_PROPS do
+       if v == DETECT_PROPS[j] then
+        prop_score = prop_score + 1
+        if prop_score >= 4 then break end
+       end
+      end
+     end
+     if prop_score >= 4 then break end
+    end
+
+    local score = t1 * 3 + t2 * 2 + t3 * 1 + prop_score
+    if has_fire then score = score + 3 end
+
+    return {
+     score = score,
+     t1 = t1, t2 = t2, t3 = t3,
+     distinct = distinct,
+     has_fire = has_fire,
+     has_violation = (t1 + t2 + t3) > 0,
+    }
+   end
+
+   local function is_executor_closure(f)
+    local ok, src = pcall(function() return debug.info(f, "s") end)
+    if not ok or type(src) ~= "string" then return false end
+    if src:find("%[string ") then return true end
+    if src == "=[C]" then return true end
+    return false
+   end
+
+   local function should_hook(cls)
+    if not cls.has_violation then return false end
+    if cls.score >= 8 then return true end
+    if cls.t1 > 0 and cls.has_fire and cls.score >= 6 then return true end
+    if cls.distinct >= 3 and cls.has_fire and cls.score >= 5 then return true end
+    return false
+   end
+
+   local hooked_reporters = {}
+
+   local function neutralize(f)
+    if hooked_reporters[f] then return false end
+    if is_executor_closure(f) then return false end
+
+    local ok, consts = pcall(getconstsfunc, f)
+    if not ok or type(consts) ~= "table" then return false end
+
+    local cls = classify(consts)
+    if not should_hook(cls) then return false end
+
+    local hok, hooked = pcall(hookfunc, f, function() return end)
+    if not hok then return false end
+
+    hooked_reporters[f] = true
+    SpoofAdd(f)
+    if hooked and hooked ~= f then
+     hooked_reporters[hooked] = true
+     SpoofAdd(hooked)
+    end
+    return true
+   end
+
+   local function sweep_reporters()
+    local n = 0
+    local ok, gc = pcall(getgc, true)
+    if not ok or type(gc) ~= "table" then return n end
+    for _, f in pairs(gc) do
+     if type(f) == "function" and not hooked_reporters[f] then
+      if neutralize(f) then n = n + 1 end
+     end
+    end
+    return n
+   end
+
+   pcall(sweep_reporters)
+
+   task.spawn(function()
+    local rs = GetService("RunService")
+    if not rs then return end
+    while true do
+     task.wait(10)
+     pcall(sweep_reporters)
+    end
+   end)
 
    for s in pairs(flagged) do
     if s:IsA("LocalScript") then
@@ -1366,18 +1617,15 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
     return false
    end
 
-   local nm
-   nm = hookmetafunc(game, "__namecall", cclosure(function(self, ...)
-    local m = getnamecallmethod()
-    if not checkcaller() and typeof(self) == "Instance"
-     and (m == "FireServer" or m == "InvokeServer") then
+   __namecall(function(self, m, orig, ...)
+    if typeof(self) == "Instance" and (m == "FireServer" or m == "InvokeServer") then
      local ok, cn = pcall(function() return self.ClassName end)
      if ok and (cn == "RemoteEvent" or cn == "RemoteFunction") then
       pcall(record, self, m, select("#", ...), ...)
      end
     end
-    return nm(self, ...)
-   end))
+    return nil
+   end)
 
    local last_prune = clock()
    while true do
@@ -1428,5 +1676,5 @@ local AnticheatBypass = function(protect_target: Instance?, options: {[string]: 
 end
 
 -- final touch
-if sethiddenfunc then pcall(sethiddenfunc, AnticheatBypass, true) end
-return AnticheatBypass
+if sethiddenfunc then pcall(sethiddenfunc, AntiCheat, true) end
+return AntiCheat
