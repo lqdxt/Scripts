@@ -1,6 +1,5 @@
 local SRC = {}
 
---- cache
 local GetService = function(name: string): any
  if SRC[name] then return SRC[name] end
  local ok, svc = pcall(game.GetService, game, name)
@@ -29,11 +28,11 @@ if not hookfunc then error("hookfunction is required") end
 -- spoof thing
 local SPOOFED = setmetatable({}, { __mode = "k" })
 
-local function SpoofAdd(f)
+local SpoofAdd = function(f)
  if type(f) == "function" then SPOOFED[f] = true end
 end
 
-local function SpoofHook(orig, wrapper, live_getter)
+local SpoofHook = function(orig, wrapper, live_getter)
  local hooked = hookfunc(orig, wrapper)
  SpoofAdd(orig)
  if hooked ~= orig then SpoofAdd(hooked) end
@@ -46,7 +45,7 @@ end
 
 -- defaults
 local def = {
- adonis = true,
+ generic = true,
  remote_anticheat = false,
  hide_client_logs = false,
  gc_spoof = true,
@@ -56,7 +55,7 @@ local def = {
  shuffle_assets = true,
  hide_focus = true,
  env_spoof = false,
- aggressive = false,
+ neutralize_targets = false,
  mimic = {
   enabled = false,
   min_samples = 5,
@@ -67,12 +66,8 @@ local def = {
  },
 }
 
---[[
- protect_target: optional. it protects your gui
- options: tweak it if so
-]]
 --// [SPOOFER & BYPASSER] \\--
-local AntiCheat = function(protect_target: Instance?, options: {[string]: boolean | number}?): ()
+local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | number}?): ()
  options = options or {}
 
  local function merge_opts(options, def)
@@ -118,8 +113,8 @@ local AntiCheat = function(protect_target: Instance?, options: {[string]: boolea
   return original_nm(self, ...)
  end))
 
- -- Adonis Bypass
- if opt.adonis then
+ -- Generic Bypass (e.g. Adonis)
+ if opt.generic then
   task.spawn(function()
    local x, y
    for _, v in getgc(true) do
@@ -592,7 +587,7 @@ local AntiCheat = function(protect_target: Instance?, options: {[string]: boolea
  -- Hide Focused TextBox
  if opt.hide_focus then
   task.spawn(function()
-   if not protect_target then return end
+   if not shield_gui then return end
    local idf = clonefunc(game).IsDescendantOf
 
    __namecall(function(self, m, orig, ...)
@@ -600,7 +595,7 @@ local AntiCheat = function(protect_target: Instance?, options: {[string]: boolea
      and m == "GetFocusedTextBox" and self.ClassName == "UserInputService" then
      local tb = orig(self, ...)
      if tb and typeof(tb) == "Instance" then
-      local ok, e = pcall(idf, tb, protect_target)
+      local ok, e = pcall(idf, tb, shield_gui)
       if not ok and (type(e) == "string" and e:find("current identity", 1, true) or tostring(e):find("current identity", 1, true)) then
        return table.pack(nil)
       end
@@ -612,7 +607,7 @@ local AntiCheat = function(protect_target: Instance?, options: {[string]: boolea
   end)
  end
 
- -- Environment Spoof
+ -- Environment Spoofer
  if opt.env_spoof then
   task.spawn(function()
    local renv = getrenv()
@@ -704,7 +699,7 @@ local AntiCheat = function(protect_target: Instance?, options: {[string]: boolea
     return table.unpack(rets, 1, #rets)
    end
 
-   -- debug.getinfo is NOT FORM VANILLA
+   -- no debug.getinfo
 
    if type(rd.info) == "function" then
     local di = rd.info
@@ -764,18 +759,35 @@ local AntiCheat = function(protect_target: Instance?, options: {[string]: boolea
   end)
  end
 
- --[[
-  Aggressive Detection
-  --------------------
-  detects game scripts with an array of unc function names
-  usually a popular anticheat method
-  and detects others i guess
- ]]
- if opt.aggressive then
+ -- Neutralize Targets
+ if opt.neutralize_targets then
   task.spawn(function()
-   if not getconstsfunc and not decompilefunc then
-    error("getconstants or decompiler is needed")
+   if not getconstsfunc then
+    error("getconstants is required")
    end
+
+   local dead_sig_cache = setmetatable({}, { __mode = "k" })
+   local function get_dead_signal(inst)
+    local sig = dead_sig_cache[inst]
+    if not sig then
+     local be = Instance.new("BindableEvent")
+     sig = be.Event
+     pcall(function() rawset(inst, "__acs_dead_sig_hold", be) end)
+     dead_sig_cache[inst] = sig
+    end
+    return sig
+   end
+
+   __namecall(function(self, m, orig, ...)
+    if m ~= "GetPropertyChangedSignal" and m ~= "getpropertychangedsignal" then
+     return nil
+    end
+    local prop = ...
+    if prop ~= "Disabled" then return nil end
+    if typeof(self) ~= "Instance" then return nil end
+    if not self:IsA("LuaSourceContainer") then return nil end
+    return table.pack(get_dead_signal(self))
+   end)
 
    local scripts, seen = {}, {}
    local function add(s)
@@ -868,86 +880,6 @@ local AntiCheat = function(protect_target: Instance?, options: {[string]: boolea
     "debug.getstack", "debug.setstack",
    }
 
-   local function extract_strings(src)
-    local out = {}
-    local i, n = 1, #src
-    while i <= n do
-     local c = src:sub(i, i)
-     if c == "[" then
-      local eq = src:match("^%[(=*)%[", i)
-      if eq then
-       local start = i + #eq + 2
-       local close = "]" .. eq .. "]"
-       local e = src:find(close, start, true)
-       if e then
-        out[#out+1] = src:sub(start, e - 1)
-        i = e + #close
-       else
-        i = n + 1
-       end
-      else
-       i = i + 1
-      end
-     elseif c == '"' or c == "'" then
-      local q = c
-      local j = i + 1
-      local buf, bn = {}, 0
-      while j <= n do
-       local ch = src:sub(j, j)
-       if ch == "\\" then
-        local nx = src:sub(j+1, j+1)
-        if nx == "z" then
-         j = j + 2
-         while j <= n and src:sub(j, j):match("%s") do j = j + 1 end
-        elseif nx == "x" then
-         local h = src:sub(j+2, j+3)
-         local b = tonumber(h, 16)
-         if b then bn = bn + 1; buf[bn] = string.char(b) end
-         j = j + 4
-        elseif nx:match("%d") then
-         local num = src:sub(j+1):match("^(%d%d?%d?)")
-         local b = num and tonumber(num)
-         if b and b <= 255 then bn = bn + 1; buf[bn] = string.char(b) end
-         j = j + 1 + #num
-        elseif nx == "u" then
-         local hx = src:match("^{(%x+)}", j + 2)
-         if hx then
-          local cp = tonumber(hx, 16)
-          if cp and utf8 and utf8.char then
-           local ok, s = pcall(utf8.char, cp)
-           if ok then bn = bn + 1; buf[bn] = s end
-          end
-          local e = src:find("}", j + 2, true)
-          j = e and (e + 1) or (j + 2)
-         else
-          j = j + 2
-         end
-        else
-         local esc = ({n="\n",t="\t",r="\r",a="\a",b="\b",f="\f",v="\v",["\\"]="\\",['"']='"',["'"]="'"})[nx]
-         bn = bn + 1
-         buf[bn] = esc or nx
-         j = j + 2
-        end
-       elseif ch == q then
-        j = j + 1
-        break
-       elseif ch == "\n" then
-        break
-       else
-        bn = bn + 1
-        buf[bn] = ch
-        j = j + 1
-       end
-      end
-      out[#out+1] = table.concat(buf, "", 1, bn)
-      i = j
-     else
-      i = i + 1
-     end
-    end
-    return out
-   end
-
    local function name_in(s, name)
     local init = 1
     while true do
@@ -963,22 +895,14 @@ local AntiCheat = function(protect_target: Instance?, options: {[string]: boolea
    end
 
    local function script_strings(s)
-    if getconstsfunc then
-     local ok, consts = pcall(getconstsfunc, s)
-     if ok and type(consts) == "table" then
-      local out, n = {}, 0
-      for i = 1, #consts do
-       local v = consts[i]
-       if type(v) == "string" then n += 1; out[n] = v end
-      end
-      return out
+    local ok, consts = pcall(getconstsfunc, s)
+    if ok and type(consts) == "table" then
+     local out, n = {}, 0
+     for i = 1, #consts do
+      local v = consts[i]
+      if type(v) == "string" then n += 1; out[n] = v end
      end
-    end
-    if decompilefunc then
-     local ok, src = pcall(decompilefunc, s)
-     if ok and type(src) == "string" then
-      return extract_strings(src)
-     end
+     return out
     end
     return nil
    end
@@ -1189,15 +1113,29 @@ local AntiCheat = function(protect_target: Instance?, options: {[string]: boolea
     end
    end)
 
-   for s in pairs(flagged) do
-    if s:IsA("LocalScript") then
-     pcall(function() s.Disabled = true end)
+   if next(flagged) ~= nil then
+
+    local original_idx
+    pcall(function()
+     original_idx = hookmetamethod(game, "__index", cclosure(function(self, key)
+      if key == "Disabled" and not checkcaller()
+       and typeof(self) == "Instance" and flagged[self] then
+       return false
+      end
+      return original_idx(self, key)
+     end))
+    end)
+
+    for s in pairs(flagged) do
+     if typeof(s) == "Instance" and s:IsA("LocalScript") then
+      pcall(function() s.Disabled = true end)
+     end
     end
    end
   end)
  end
 
- -- Mimic Heartbeats
+ -- Mimic Heartbeat
  if opt.mimic.enabled then
   task.spawn(function()
    local rs = clonefunc(GetService("RunService"))
