@@ -1,3 +1,16 @@
+--// [EXECUTOR FUNCTIONS] \\--
+local cclosure = (type(syn) == "table" and syn.newcclosure) or (type(syn_newcclosure) == "function" and syn_newcclosure) or (type(newcclosure) == "function") and newcclosure or function(f) return f end
+local clonefunc = (type(cloneref) == "function" and cloneref) or (type(clonereference) == "function") and clonereference or function(i) return i end
+local sethiddenfunc = (type(sethiddenstack) == "function" and sethiddenstack) or (type(setstackhidden) == "function") and setstackhidden or function(...) end
+local hookmetafunc = (type(hookmetamethod) == "function" and hookmetamethod) or (type(hook_meta_method) == "function") and hook_meta_method or nil
+local hookfunc = (type(hookfunction) == "function" and hookfunction) or (type(replacefunction) == "function") and replacefunction or (type(hookfunc) == "function" and hookfunc) or (type(replacefunc) == "function") and replacefunc or (type(detourfunction) == "function" and detourfunction) or (type(detour_function) == "function") and detour_function or nil
+local getconstsfunc = (type(getconstants) == "function" and getconstants) or (type(debug) == "table" and type(debug.getconstants) == "function") and debug.getconstants or nil
+local genv = (type(getgenv) == "function" and getgenv()) or (type(getfenv) == "function") and getfenv() or _G
+local getconsfunc = (type(getconnections) == "function") and getconnections or nil
+
+local existing = genv().Facade
+if type(existing) == "function" then return existing end
+
 local SRC = {}
 
 local GetService = function(name: string): any
@@ -10,22 +23,11 @@ local GetService = function(name: string): any
  return nil
 end
 
---// [EXECUTOR FUNCTIONS] \\--
-local cclosure = (type(syn) == "table" and syn.newcclosure) or (type(syn_newcclosure) == "function" and syn_newcclosure) or (type(newcclosure) == "function") and newcclosure or function(f) return f end
-local clonefunc = (type(cloneref) == "function" and cloneref) or (type(clonereference) == "function") and clonereference or function(i) return i end
-local sethiddenfunc = (type(sethiddenstack) == "function" and sethiddenstack) or (type(setstackhidden) == "function") and setstackhidden or function(...) end
-local hookmetafunc = (type(hookmetamethod) == "function" and hookmetamethod) or (type(hook_meta_method) == "function") and hook_meta_method or nil
-local hookfunc = (type(hookfunction) == "function" and hookfunction) or (type(replacefunction) == "function") and replacefunction or (type(hookfunc) == "function" and hookfunc) or (type(replacefunc) == "function") and replacefunc or (type(detourfunction) == "function" and detourfunction) or (type(detour_function) == "function") and detour_function or nil
-local decompilefunc = (type(decompile) == "function") and decompile or nil
-local getconstsfunc = (type(getconstants) == "function" and getconstants) or (type(debug) == "table" and type(debug.getconstants) == "function") and debug.getconstants or nil
-local genv = (type(getgenv) == "function" and getgenv()) or (type(getfenv) == "function") and getfenv() or _G
-local getconsfunc = (type(getconnections) == "function") and getconnections or nil
-
 -- check
 if not hookmetafunc then error("hookmetamethod is required") end
 if not hookfunc then error("hookfunction is required") end
 
--- spoof thing
+-- spoof
 local SPOOFED = setmetatable({}, { __mode = "k" })
 
 local SpoofAdd = function(f)
@@ -45,35 +47,38 @@ end
 
 -- defaults
 local def = {
- generic = true,
- remote_anticheat = false,
- hide_client_logs = false,
- gc_spoof = true,
- gc_variance = 250,
- memory_spoof = true,
- hide_ratio = 40,
- shuffle_assets = true,
- hide_focus = true,
- env_spoof = false,
- neutralize_targets = false,
- mimic = {
-  enabled = false,
-  min_samples = 5,
-  interval_variance = 0.25,
-  payload_variance = 0.90,
-  interval_tolerance = 1.5,
-  max_mocks = 0,
+ Generic = true,
+ RemoteAntiCheat = false,
+ HideClientLogs = false,
+ GC_Spoof = true,
+ GC_Variance = 250,
+ MemorySpoof = true,
+ HideRatio = 40,
+ ShuffleAssets = true,
+ HideFocus = true,
+ EnvSpoof = false,
+ NeutralizeTargets = false,
+ Mimic = {
+  Enabled = false,
+  MinSamples = 5,
+  IntervalVariance = 0.25,
+  PayloadVariance = 0.90,
+  IntervalTolerance = 1.5,
+  MaxMocks = 0,
  },
 }
 
 --// [SPOOFER & BYPASSER] \\--
-local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | number}?): ()
- options = options or {}
+local function Facade(ProtectGui: Instance?, Options: {[string]: boolean | number}?): ()
+ local self: any = Facade
+ if ProtectGui == nil then ProtectGui = self.ProtectGui end
+ if Options == nil then Options = self.Options end
+ Options = Options or {}
 
- local function merge_opts(options, def)
+ local function merge_opts(Options, def)
   local opt = {}
   for k, default in pairs(def) do
-   local u = options[k]
+   local u = Options[k]
    if type(default) == "table" then
     opt[k] = merge_opts(type(u) == "table" and u or {}, default)
    elseif u == nil then
@@ -87,8 +92,8 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
   end
   return opt
  end
- 
- local opt = merge_opts(options, def)
+
+ local opt = merge_opts(Options, def)
 
  repeat
   task.wait()
@@ -114,27 +119,47 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
  end))
 
  -- Generic Bypass (e.g. Adonis)
- if opt.generic then
+ if opt.Generic then
   task.spawn(function()
-   local x, y
+   local x, y, z
    for _, v in getgc(true) do
     if type(v) == "table" then
      local a = rawget(v, "Detected")
      local b = rawget(v, "Kill") or rawget(v, "Kick")
+     local d = rawget(v, "Disconnect")
      if typeof(a) == "function" and not x then
       x = a
       SpoofHook(x, cclosure(function()
        return true
       end))
      end
-     if rawget(v, "Variables") and rawget(v, "Process") and typeof(b) == "function" and not y then
-      y = b
-      SpoofHook(y, cclosure(function()
+     if rawget(v, "Variables") and rawget(v, "Process") then
+      if typeof(b) == "function" and not y then
+       y = b
+       SpoofHook(y, cclosure(function()
+        return
+       end))
+      end
+      if typeof(d) == "function" and not z then
+       z = d
+       SpoofHook(z, cclosure(function()
+        return
+       end))
+      end
+     end
+    end
+   end
+   pcall(function()
+    local players = GetService("Players")
+    if players then
+     local lp = players.LocalPlayer
+     if lp and typeof(lp.Kick) == "function" then
+      SpoofHook(lp.Kick, cclosure(function()
        return
       end))
      end
     end
-   end
+   end)
    local rd = getrenv().debug
    if rd and rd.info then
     local o
@@ -150,7 +175,7 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
  end
 
  -- Remote Anticheat Bypass
- if opt.remote_anticheat then
+ if opt.RemoteAntiCheat then
   task.spawn(function()
    local flagged = {}
 
@@ -209,11 +234,69 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
  end
 
  -- Hide Client Logs
- if opt.hide_client_logs then
+ if opt.HideClientLogs then
   task.spawn(function()
    pcall(function()
     local ls = GetService("LogService")
     if not ls then return end
+
+    local sc = GetService("ScriptContext")
+    local sc_err = sc and sc.Error
+
+    local RAW_NAMES = {
+     "getrawmetatable", "setrawmetatable",
+     "hookfunction", "hookmetamethod",
+     "newcclosure", "newlclosure",
+     "getgenv", "getrenv", "getsenv", "getmenv", "gettenv",
+     "getgc", "getnilinstances", "getinstances", "getloadedmodules",
+     "getconnections", "firesignal",
+     "firetouchinterest", "fireclickdetector", "fireproximityprompt",
+     "sethiddenproperty", "gethiddenproperty",
+     "setsimulationradius", "getsimulationradius",
+     "getthreadidentity", "setthreadidentity",
+     "getidentity", "setidentity",
+     "checkcaller",
+     "islclosure", "iscclosure", "isexecutorclosure",
+     "setclipboard", "setrbxclipboard",
+     "identifyexecutor", "getexecutorname",
+     "decompile", "getscriptbytecode", "getscriptclosure",
+     "http_request", "httpget", "httpgetasync",
+     "queue_on_teleport", "queueonteleport",
+     "saveinstance", "saveplace",
+     "cleardrawings", "drawing.new",
+     "cache.invalidate", "cache.replace", "cache.iscached",
+     "cloneref", "clonefunction", "compareinstances",
+     "getstack", "setstack",
+     "getupvalue", "setupvalue", "getupvalues",
+     "getproto", "getprotos", "setproto",
+     "getconstants", "getconstant", "setconstant",
+     "getregistry", "getreg",
+     "gethui",
+     "current identity is", "gui made by kujo",
+     "tetanus reloaded hooked", "reviz admin",
+     "infinite yield is already loaded", "infinite yield is already",
+     "iy_debug", "returning json", "shattervast",
+     "failed to parse json", "failed to load",
+     "meshcontentprovider failed to process",
+     "unknown 'active' animation:", "http=",
+     "unc environment check", "kill by avexus",
+     "depricated & drop support on",
+     "hookmt", "lollodev5123 was here",
+    }
+
+    local function esc(s)
+     return (string.lower(s):gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%1"))
+    end
+    local pats = table.create(#RAW_NAMES)
+    for i = 1, #RAW_NAMES do
+     pats[i] = esc(RAW_NAMES[i])
+    end
+    local EXPLOIT_PATTERN = table.concat(pats, "|")
+
+    local function is_exploit_log(msg)
+     if type(msg) ~= "string" or #msg < 4 then return false end
+     return string.lower(msg):find(EXPLOIT_PATTERN) ~= nil
+    end
 
     local ours, queue, qmax = {}, {}, 1000
     local function track(msg)
@@ -264,12 +347,16 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
      return false
     end
 
+    local function should_filter(m)
+     return isours(m) or is_exploit_log(m)
+    end
+
     local function filter(t)
      if type(t) ~= "table" then return t end
      local out, n = {}, 0
      for i = 1, #t do
       local e = t[i]
-      if not (type(e) == "table" and isours(e.message)) then
+      if not (type(e) == "table" and should_filter(e.message)) then
        n = n + 1
        out[n] = e
       end
@@ -288,8 +375,27 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
        seen[f] = true
        local nh
        nh = SpoofHook(f, cclosure(function(msg, ...)
-        if isours(msg) then return end
+        if should_filter(msg) then return end
         return nh(msg, ...)
+       end))
+      end
+     end
+    end)
+
+    pcall(function()
+     if not sc_err then return end
+     if not getconsfunc then return end
+     local seen = {}
+     for _, conn in ipairs(getconsfunc(sc_err)) do
+      local f = conn.Function
+      if type(f) == "function" and not seen[f] then
+       seen[f] = true
+       local nh
+       nh = SpoofHook(f, cclosure(function(msg, trace, script)
+        if is_exploit_log(msg) or is_exploit_log(trace) or is_exploit_log(script) then
+         return
+        end
+        return nh(msg, trace, script)
        end))
       end
      end
@@ -312,16 +418,38 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
        local cb = ...
        if type(cb) == "function" then
         return table.pack(orig(self, cclosure(function(msg, ...)
-         if isours(msg) then return end
+         if should_filter(msg) then return end
          return cb(msg, ...)
         end), select(2, ...)))
        end
       elseif m == "Wait" or m == "wait" then
        while true do
         local packed = table.pack(orig(self, ...))
-        if not isours(packed[1]) then
+        if not should_filter(packed[1]) then
          return packed
         end
+       end
+      end
+     end
+     if self == sc_err then
+      if m == "Connect" or m == "connect" or m == "Once" or m == "once" then
+       local cb = ...
+       if type(cb) == "function" then
+        return table.pack(orig(self, cclosure(function(msg, trace, script)
+         if is_exploit_log(msg) or is_exploit_log(trace) or is_exploit_log(script) then
+          return
+         end
+         return cb(msg, trace, script)
+        end), select(2, ...)))
+       end
+      elseif m == "Wait" or m == "wait" then
+       while true do
+        local packed = table.pack(orig(self, ...))
+        local hit = false
+        for i = 1, packed.n do
+         if is_exploit_log(packed[i]) then hit = true; break end
+        end
+        if not hit then return packed end
        end
       end
      end
@@ -332,12 +460,11 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
  end
 
  -- GC Spoofer
- if opt.gc_spoof then
+ if opt.GC_Spoof then
   task.spawn(function()
    local rs = clonefunc(GetService("RunService"))
-   local rng = Random.new()
    local floor = math.floor
-   local hidden_scale = math.clamp((opt.hide_ratio or 40) / 100, 0.1, 1.0)
+   local hidden_scale = math.clamp((opt.HideRatio or 40) / 100, 0.1, 1.0)
 
    local mxm, stable = 0, 0
    while task.wait() do
@@ -351,24 +478,17 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
    local real_gcinfo = renv.gcinfo
    local real_collect = renv.collectgarbage
 
-   local wobble_amp = math.max((opt.gc_variance or 250) * 0.3, 4)
+   local wobble_amp = math.max((opt.GC_Variance or 250) * 0.3, 4)
    local wobble_phase, wobble = 0, 0
 
    local frame_counter = 0
-   local last_frac_frame = -1
-   local cached_frac = rng:NextNumber(0.0001, 0.9999)
-
-   local function current_frac()
-    if frame_counter ~= last_frac_frame then
-     last_frac_frame = frame_counter
-     cached_frac = rng:NextNumber(0.0001, 0.9999)
-    end
-    return cached_frac
-   end
 
    local o1, o2
    local o1_ready = false
    local last_real = real_gcinfo()
+
+   local cached_spoof = nil
+   local cached_spoof_frame = -1
 
    local function real_value()
     if o1_ready and o1 then return o1() end
@@ -376,7 +496,11 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
    end
 
    local function spoof_int()
-    return floor(real_value() * hidden_scale + wobble)
+    if frame_counter ~= cached_spoof_frame then
+     cached_spoof_frame = frame_counter
+     cached_spoof = floor(real_value() * hidden_scale + wobble)
+    end
+    return cached_spoof
    end
 
    rs.Stepped:Connect(function()
@@ -402,7 +526,7 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
 
    o2 = SpoofHook(real_collect, cclosure(function(arg, ...)
     if not checkcaller() and arg == "count" then
-     return spoof_int() + current_frac()
+     return spoof_int()
     end
     if not o2 then return 0 end
     local s, r = pcall(o2, arg, ...)
@@ -412,10 +536,10 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
  end
 
  -- Memory Spoofer
- if opt.memory_spoof then
+ if opt.MemorySpoof then
   task.spawn(function()
    local sts = clonefunc(GetService("Stats"))
-   local hidden_scale = math.clamp((opt.hide_ratio or 40) / 100, 0.1, 1.0)
+   local hidden_scale = math.clamp((opt.HideRatio or 40) / 100, 0.1, 1.0)
 
    local function tracking_on()
     local ok, v = pcall(function() return sts.MemoryTrackingEnabled end)
@@ -486,7 +610,7 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
  end
 
  -- Shuffle Assets
- if opt.shuffle_assets then
+ if opt.ShuffleAssets then
   task.spawn(function()
    local cnt = clonefunc(GetService("ContentProvider"))
    local cg = clonefunc(GetService("CoreGui"))
@@ -585,9 +709,9 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
  end
 
  -- Hide Focused TextBox
- if opt.hide_focus then
+ if opt.HideFocus then
   task.spawn(function()
-   if not shield_gui then return end
+   if not ProtectGui then return end
    local idf = clonefunc(game).IsDescendantOf
 
    __namecall(function(self, m, orig, ...)
@@ -595,7 +719,7 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
      and m == "GetFocusedTextBox" and self.ClassName == "UserInputService" then
      local tb = orig(self, ...)
      if tb and typeof(tb) == "Instance" then
-      local ok, e = pcall(idf, tb, shield_gui)
+      local ok, e = pcall(idf, tb, ProtectGui)
       if not ok and (type(e) == "string" and e:find("current identity", 1, true) or tostring(e):find("current identity", 1, true)) then
        return table.pack(nil)
       end
@@ -608,7 +732,7 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
  end
 
  -- Environment Spoofer
- if opt.env_spoof then
+ if opt.EnvSpoof then
   task.spawn(function()
    local renv = getrenv()
    local rd = renv.debug
@@ -756,11 +880,33 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
     SpoofAdd(sf); if hooked ~= sf then SpoofAdd(hooked) end
     SpoofAdd(renv.setfenv)
    end
+
+   pcall(function()
+    if type(renv.loadstring) == "function" then
+     local hooked_ls
+     hooked_ls = SpoofHook(renv.loadstring, cclosure(function(...)
+      if not checkcaller() then
+       error("loadstring() is not available", 2)
+      end
+      return hooked_ls(...)
+     end))
+    end
+   end)
+
+   pcall(function()
+    local orig_newindex
+    orig_newindex = hookmetafunc(game, "__newindex", cclosure(function(self, key, value, ...)
+     if not checkcaller() and key == "RobloxLocked" and value == true then
+      error("Unable to assign property RobloxLocked. Property is read only", 2)
+     end
+     return orig_newindex(self, key, value, ...)
+    end))
+   end)
   end)
  end
 
  -- Neutralize Targets
- if opt.neutralize_targets then
+ if opt.NeutralizeTargets then
   task.spawn(function()
    if not getconstsfunc then
     error("getconstants is required")
@@ -1136,17 +1282,17 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
  end
 
  -- Mimic Heartbeat
- if opt.mimic.enabled then
+ if opt.Mimic.Enabled then
   task.spawn(function()
    local rs = clonefunc(GetService("RunService"))
    if not rs then return end
    local clock = os.clock
 
-   local MIN_SAMPLES = math.max(2, opt.mimic.min_samples)
-   local INTERVAL_VAR_MAX = opt.mimic.interval_variance
-   local PAYLOAD_VAR_MIN = opt.mimic.payload_variance
-   local TOLERANCE = math.max(1, opt.mimic.interval_tolerance)
-   local MAX_MOCKS = opt.mimic.max_mocks
+   local MIN_SAMPLES = math.max(2, opt.Mimic.MinSamples)
+   local INTERVAL_VAR_MAX = opt.Mimic.IntervalVariance
+   local PAYLOAD_VAR_MIN = opt.Mimic.PayloadVariance
+   local TOLERANCE = math.max(1, opt.Mimic.IntervalTolerance)
+   local MAX_MOCKS = opt.Mimic.MaxMocks
    local MAX_SAMPLES = 64
    local PRUNE_AFTER = 60
    local MAX_DC_DEPTH = 8
@@ -1613,6 +1759,75 @@ local AntiCheat = function(shield_gui: Instance?, options: {[string]: boolean | 
  end
 end
 
--- final touch
-if sethiddenfunc then pcall(sethiddenfunc, AntiCheat, true) end
-return AntiCheat
+-- fancy 2nd option after loadstring
+--[[
+loadstring(game:HttpGet("https://raw.githubusercontent.com/lqdxt/Scripts/main/Facade.lua"))()
+
+local Facade = require("facade")
+Facade.Options = {...}
+Facade.ProtectGui = ...
+Facade()
+]]
+task.spawn(function()
+ local MINE = setmetatable({}, { __mode = "k" })
+
+ local function collect_matches()
+  local out = {}
+  local function push(fn) out[#out + 1] = fn end
+  push(function() return require end)
+  push(function() return rawget(_G, "require") end)
+  if type(getgenv) == "function" then
+   push(function() return getgenv().require end)
+  end
+  return out
+ end
+
+ local _orig_require = nil
+ for _, getter in ipairs(collect_matches()) do
+  local ok, r = pcall(getter)
+  if ok and type(r) == "function" and not MINE[r] then
+   _orig_require = r
+   break
+  end
+ end
+
+ if type(_orig_require) == "function" then
+  local facade_require
+  facade_require = function(target)
+   if type(target) == "string" and string.lower(target) == "facade" then
+    return Facade
+   end
+   return _orig_require(target)
+  end
+  MINE[facade_require] = true
+
+  local installed = {}
+  local function install(env)
+   if type(env) ~= "table" or installed[env] then return end
+   installed[env] = true
+   pcall(function() rawset(env, "require", facade_require) end)
+  end
+
+  pcall(function() install(_G) end)
+  if type(getgenv) == "function" then
+   pcall(function() install(getgenv()) end)
+  end
+  if type(getfenv) == "function" then
+   for level = 1, 8 do
+    local ok, env = pcall(getfenv, level)
+    if ok and type(env) == "table" then
+     install(env)
+    end
+   end
+  end
+  pcall(function() require = facade_require end)
+ end
+end)
+
+-- final touch: hide trace
+if sethiddenfunc then
+ pcall(sethiddenfunc, Facade, true)
+end
+
+genv().Facade = Facade
+return Facade
