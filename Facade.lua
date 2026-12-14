@@ -57,7 +57,7 @@ local def = {
  ShuffleAssets = true,
  HideFocus = true,
  EnvSpoof = false,
- NeutralizeTargets = false,
+ Aggressive = false,
  Mimic = {
   Enabled = false,
   MinSamples = 5,
@@ -905,8 +905,8 @@ local function Facade(ProtectGui: Instance?, Options: {[string]: boolean | numbe
   end)
  end
 
- -- Neutralize Targets
- if opt.NeutralizeTargets then
+ -- Aggressive Mode
+ if opt.Aggressive then
   task.spawn(function()
    if not getconstsfunc then
     error("getconstants is required")
@@ -1763,10 +1763,10 @@ end
 --[[
 loadstring(game:HttpGet("https://raw.githubusercontent.com/lqdxt/Scripts/main/Facade.lua"))()
 
-local Facade = require("facade")
-Facade.Options = {...}
-Facade.ProtectGui = ...
-Facade()
+local facade = require("facade")
+facade.Options = {...}
+facade.ProtectGui = ...
+facade()
 ]]
 task.spawn(function()
  local MINE = setmetatable({}, { __mode = "k" })
