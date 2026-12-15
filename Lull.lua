@@ -8,7 +8,7 @@ local getconstsfunc = (type(getconstants) == "function" and getconstants) or (ty
 local genv = (type(getgenv) == "function" and getgenv()) or (type(getfenv) == "function") and getfenv() or _G
 local getconsfunc = (type(getconnections) == "function") and getconnections or nil
 
-local existing = genv().Lull
+local existing = genv.Lull
 if type(existing) == "function" then return existing end
 
 local SRC = {}
@@ -27,7 +27,7 @@ end
 if not hookmetafunc then error("hookmetamethod is required") end
 if not hookfunc then error("hookfunction is required") end
 
--- spoof
+-- this
 local SPOOFED = setmetatable({}, { __mode = "k" })
 
 local SpoofAdd = function(f)
