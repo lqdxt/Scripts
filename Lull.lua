@@ -8,8 +8,8 @@ local getconstsfunc = (type(getconstants) == "function" and getconstants) or (ty
 local genv = (type(getgenv) == "function" and getgenv()) or (type(getfenv) == "function") and getfenv() or _G
 local getconsfunc = (type(getconnections) == "function") and getconnections or nil
 
-local existing = genv.Lull
-if type(existing) == "function" then return existing end
+if genv().LullRan then return end
+genv().LullRan = true
 
 local SRC = {}
 
@@ -1923,5 +1923,4 @@ if sethiddenfunc then
  pcall(sethiddenfunc, Lull, true)
 end
 
-genv.Lull = Lull
 return Lull
