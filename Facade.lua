@@ -47,16 +47,16 @@ end
 
 -- defaults
 local def = {
- Generic = true,
+ Adonis = true,
  RemoteAntiCheat = false,
- HideClientLogs = false,
+ HideClientLogs = true,
  GC_Spoof = true,
  GC_Variance = 250,
  MemorySpoof = true,
  HideRatio = 40,
  ShuffleAssets = true,
  HideFocus = true,
- EnvSpoof = false,
+ EnvSpoof = true,
  Aggressive = false,
  Mimic = {
   Enabled = false,
@@ -118,48 +118,75 @@ local function Facade(ProtectGui: Instance?, Options: {[string]: boolean | numbe
   return original_nm(self, ...)
  end))
 
- -- Generic Bypass (e.g. Adonis)
- if opt.Generic then
-  task.spawn(function()
-   local x, y, z
-   for _, v in getgc(true) do
-    if type(v) == "table" then
-     local a = rawget(v, "Detected")
-     local b = rawget(v, "Kill") or rawget(v, "Kick")
-     local d = rawget(v, "Disconnect")
-     if typeof(a) == "function" and not x then
-      x = a
-      SpoofHook(x, cclosure(function()
-       return true
-      end))
+ -- Adonis Bypass
+ if opt.Adonis then
+  local df = function() return end
+  local x, y, z
+  local client_found = false
+  local hooked_kill_index = false
+  local scan_queued = false
+  local scan_attempts = 0
+  local last_scan = 0
+  local do_scan = nil
+
+  local function done()
+   return x ~= nil and client_found and hooked_kill_index
+  end
+
+  local function request_scan()
+   if scan_queued or scan_attempts >= 10 or done() then return end
+   if not do_scan then return end
+   scan_queued = true
+   scan_attempts = scan_attempts + 1
+   task.defer(function()
+    scan_queued = false
+    if not do_scan or done() then return end
+    local now = tick()
+    if now - last_scan < 0.1 then return end
+    last_scan = now
+    do_scan()
+   end)
+  end
+
+  __namecall(function(self, m, orig, ...)
+   if m == "Kick" or m == "kick" then
+    return table.pack()
+   end
+
+   if not done() then
+    if m == "FindFirstChild" then
+     local name = ...
+     if name == "Variables" or name == "Process" or name == "Anti" then
+      local ok, sname = pcall(function() return self.Name end)
+      if ok and sname == "Core" then
+       request_scan()
+      end
      end
-     if rawget(v, "Variables") and rawget(v, "Process") then
-      if typeof(b) == "function" and not y then
-       y = b
-       SpoofHook(y, cclosure(function()
-        return
-       end))
-      end
-      if typeof(d) == "function" and not z then
-       z = d
-       SpoofHook(z, cclosure(function()
-        return
-       end))
-      end
+    elseif m == "WaitForChild" then
+     local name = ...
+     if name == "Dependencies" then
+      request_scan()
+     end
+    elseif m == "GetChildren" then
+     local ok, sname = pcall(function() return self.Name end)
+     if ok and sname == "Plugins" then
+      request_scan()
      end
     end
    end
-   pcall(function()
-    local players = GetService("Players")
-    if players then
-     local lp = players.LocalPlayer
-     if lp and typeof(lp.Kick) == "function" then
-      SpoofHook(lp.Kick, cclosure(function()
-       return
-      end))
-     end
+
+   return nil
+  end)
+
+  task.spawn(function()
+   local players = GetService("Players")
+   if players then
+    local lp = players.LocalPlayer
+    if lp and typeof(lp.Kick) == "function" then
+     SpoofHook(lp.Kick, cclosure(function() return end))
     end
-   end)
+   end
+
    local rd = getrenv().debug
    if rd and rd.info then
     local o
@@ -171,6 +198,73 @@ local function Facade(ProtectGui: Instance?, Options: {[string]: boolean | numbe
      return o(...)
     end))
    end
+
+   local function scan()
+    pcall(function()
+     for _, v in getgc(true) do
+      if type(v) ~= "table" then continue end
+
+      if not x then
+       local a = rawget(v, "Detected")
+       if typeof(a) == "function" then
+        local has_add = typeof(rawget(v, "AddDetector")) == "function"
+        local has_det = rawget(v, "Detectors") ~= nil
+        if has_add or has_det then
+         x = a
+         SpoofHook(x, cclosure(function() return true end))
+        end
+       end
+      end
+
+      if rawget(v, "Variables") and rawget(v, "Process") then
+       client_found = true
+
+       if not y then
+        local b = rawget(v, "Kill") or rawget(v, "Kick")
+        if typeof(b) == "function" then
+         y = b
+         SpoofHook(y, cclosure(function() return end))
+        end
+       end
+
+       if not z then
+        local d = rawget(v, "Disconnect")
+        if typeof(d) == "function" then
+         z = d
+         SpoofHook(z, cclosure(function() return end))
+        end
+       end
+
+       if not hooked_kill_index then
+        local mt = getmetatable(v)
+        if type(mt) == "table" then
+         local idx = rawget(mt, "__index")
+         if type(idx) == "function" then
+          local hooked_idx
+          hooked_idx = SpoofHook(idx, cclosure(function(self, key, ...)
+           if not checkcaller() and (key == "Kill" or key == "kill") then
+            return df
+           end
+           if hooked_idx then
+            return hooked_idx(self, key, ...)
+           end
+           return nil
+          end))
+          if hooked_idx then
+           hooked_kill_index = true
+          end
+         end
+        end
+       end
+      end
+
+      if done() then break end
+     end
+    end)
+   end
+
+   do_scan = scan
+   scan()
   end)
  end
 
