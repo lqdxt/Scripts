@@ -1923,5 +1923,5 @@ if sethiddenfunc then
  pcall(sethiddenfunc, Lull, true)
 end
 
-genv().Lull = Lull
+genv.Lull = Lull
 return Lull
