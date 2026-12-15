@@ -8,7 +8,7 @@ local getconstsfunc = (type(getconstants) == "function" and getconstants) or (ty
 local genv = (type(getgenv) == "function" and getgenv()) or (type(getfenv) == "function") and getfenv() or _G
 local getconsfunc = (type(getconnections) == "function") and getconnections or nil
 
-local existing = genv().Facade
+local existing = genv().Lull
 if type(existing) == "function" then return existing end
 
 local SRC = {}
@@ -69,8 +69,8 @@ local def = {
 }
 
 --// [SPOOFER & BYPASSER] \\--
-local function Facade(ProtectGui: Instance?, Options: {[string]: boolean | number}?): ()
- local self: any = Facade
+local function Lull(ProtectGui: Instance?, Options: {[string]: boolean | number}?): ()
+ local self: any = Lull
  if ProtectGui == nil then ProtectGui = self.ProtectGui end
  if Options == nil then Options = self.Options end
  Options = Options or {}
@@ -1855,12 +1855,12 @@ end
 
 -- fancy 2nd option after loadstring
 --[[
-loadstring(game:HttpGet("https://raw.githubusercontent.com/lqdxt/Scripts/main/Facade.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/lqdxt/Scripts/main/Lull.lua"))()
 
-local facade = require("facade")
-facade.Options = {...}
-facade.ProtectGui = ...
-facade()
+local Lull = require("lull")
+Lull.Options = {...}
+Lull.ProtectGui = MyTextbox
+Lull()
 ]]
 task.spawn(function()
  local MINE = setmetatable({}, { __mode = "k" })
@@ -1886,20 +1886,20 @@ task.spawn(function()
  end
 
  if type(_orig_require) == "function" then
-  local facade_require
-  facade_require = function(target)
-   if type(target) == "string" and string.lower(target) == "facade" then
-    return Facade
+  local Lull_require
+  Lull_require = function(target)
+   if type(target) == "string" and string.lower(target) == "lull" then
+    return Lull
    end
    return _orig_require(target)
   end
-  MINE[facade_require] = true
+  MINE[Lull_require] = true
 
   local installed = {}
   local function install(env)
    if type(env) ~= "table" or installed[env] then return end
    installed[env] = true
-   pcall(function() rawset(env, "require", facade_require) end)
+   pcall(function() rawset(env, "require", Lull_require) end)
   end
 
   pcall(function() install(_G) end)
@@ -1914,14 +1914,14 @@ task.spawn(function()
     end
    end
   end
-  pcall(function() require = facade_require end)
+  pcall(function() require = Lull_require end)
  end
 end)
 
 -- final touch: hide trace
 if sethiddenfunc then
- pcall(sethiddenfunc, Facade, true)
+ pcall(sethiddenfunc, Lull, true)
 end
 
-genv().Facade = Facade
-return Facade
+genv().Lull = Lull
+return Lull
