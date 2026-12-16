@@ -122,15 +122,13 @@ local SpoofBypass = function(ProtectGui: Instance?, Options: {[string]: boolean 
  -- Adonis Bypass
  if opt.Adonis then
   local df = function() return end
-  local hooked_detected, hooked_kill, hooked_disconnect, hooked_index, hooked_send = {}, {}, {}, {}, {}
-  local got_anti, got_client, got_kill, got_remote = false, false, false, false
-  local scanning = false
+  local hooked = setmetatable({}, { __mode = "k" })
 
-  local function safe_hook(set, f, wrapper)
-   if type(f) ~= "function" or set[f] then return nil end
-   set[f] = true
-   local ok, h = pcall(hookfunc, f, wrapper)
-   if ok and type(h) == "function" and h ~= f then set[h] = true end
+  local function once_hook(f, wrapper)
+   if type(f) ~= "function" or hooked[f] then return nil end
+   hooked[f] = true
+   local ok, h = pcall(hookfunc, f, cclosure(wrapper))
+   if ok and type(h) == "function" and h ~= f then hooked[h] = true end
    return (ok and type(h) == "function") and h or nil
   end
 
@@ -145,172 +143,99 @@ local SpoofBypass = function(ProtectGui: Instance?, Options: {[string]: boolean 
    pcall(function()
     local players = GetService("Players")
     local lp = players and players.LocalPlayer
-    if lp then
+    if not lp then return end
+    for _, key in ipairs({ "Kick", "kick" }) do
      pcall(function()
-      local k = lp.Kick
-      if type(k) == "function" then pcall(hookfunc, k, cclosure(function() return end)) end
-     end)
-     pcall(function()
-      local k = lp.kick
-      if type(k) == "function" then pcall(hookfunc, k, cclosure(function() return end)) end
+      local f = lp[key]
+      if type(f) == "function" then once_hook(f, function() return end) end
      end)
     end
    end)
   end)
 
-  local function scan_once()
-   if scanning then return end
-   scanning = true
+  task.spawn(function()
+   pcall(function()
+    local ls = loadstring
+    if type(ls) ~= "function" then return end
+    local tramp
+    local ok, h = pcall(hookfunc, ls, cclosure(function(...)
+     if not checkcaller() then
+      error("loadstring() is not available", 2)
+     end
+     return tramp(...)
+    end))
+    if ok and type(h) == "function" and h ~= ls then
+     tramp = h
+    else
+     tramp = clonefunc(ls)
+    end
+   end)
+  end)
+
+  task.spawn(function()
    pcall(function()
     local i = 0
     for _, v in getgc(true) do
      i = i + 1
      if i % 20000 == 0 then task.wait() end
-     if got_anti and got_client and got_kill and got_remote then break end
      if type(v) ~= "table" then continue end
      local tbl = v
 
      local d = rawget(tbl, "Detected")
      if type(d) == "function" then
-      if type(rawget(tbl, "AddDetector")) == "function" or rawget(tbl, "Detectors") ~= nil then
-       got_anti = true
-       safe_hook(hooked_detected, d, cclosure(function() return true end))
+      if type(rawget(tbl, "AddDetector")) == "function"
+       or rawget(tbl, "Detectors") ~= nil then
+       once_hook(d, function() return true end)
       end
      end
 
      if type(rawget(tbl, "Handlers")) == "table"
       and type(rawget(tbl, "Modules")) == "table"
       and type(rawget(tbl, "Deps")) == "table" then
-      got_client = true
       local disc = rawget(tbl, "Disconnect")
       if type(disc) == "function" then
-       safe_hook(hooked_disconnect, disc, cclosure(function() return end))
+       once_hook(disc, function() return end)
       end
       local mt = getmetatable(tbl)
       if type(mt) == "table" then
        local idx = rawget(mt, "__index")
        if type(idx) == "function" then
-        if not hooked_index[idx] then
-         local trampoline
-         local wrapper = cclosure(function(self, key, ...)
-          if not checkcaller() and (key == "Kill" or key == "kill") then
-           return df
-          end
-          if trampoline then return trampoline(self, key, ...) end
-         end)
-         trampoline = safe_hook(hooked_index, idx, wrapper)
-         if not trampoline then trampoline = idx end
-        end
-        if not got_kill then
-         local ok2, kf = pcall(idx, tbl, "Kill")
-         if ok2 and type(kf) == "function" then
-          got_kill = true
-          safe_hook(hooked_kill, kf, cclosure(function() return end))
+        local tramp
+        tramp = once_hook(idx, function(self, key, ...)
+         if not checkcaller() and (key == "Kill" or key == "kill") then
+          return df
          end
+         if tramp then return tramp(self, key, ...) end
+        end)
+        if not tramp then tramp = idx end
+        local ok2, kf = pcall(idx, tbl, "Kill")
+        if ok2 and type(kf) == "function" then
+         once_hook(kf, function() return end)
         end
        end
       end
      end
 
      local snd = rawget(tbl, "Send")
-     if type(snd) == "function" and type(rawget(tbl, "Get")) == "function"
-      and not hooked_send[snd] then
-      got_remote = true
-      local trampoline
-      local wrapper = cclosure(function(a, b, ...)
-       local method, rest
-       if a == tbl then
-        method = b
-        rest = table.pack(...)
-       else
-        method = a
-        rest = table.pack(b, ...)
-       end
+     if type(snd) == "function" and type(rawget(tbl, "Get")) == "function" then
+      local tramp
+      tramp = once_hook(snd, function(a, b, ...)
        if not checkcaller() then
+        local method = (a == tbl) and b or a
         if type(method) == "string" then
          local lm = string.lower(method)
-         if lm == "logerror" or lm == "report" or lm == "detected" or lm == "anticheat"
-          or lm == "ban" or lm == "kick" or lm == "crash" then
+         if lm == "kick" or lm == "crash" or lm == "kill"
+          or lm == "log" or lm == "report" or lm == "detected"
+          or lm == "anticheat" or lm == "ban" or lm == "logerror" then
           return
          end
         end
-        for j = 1, rest.n do
-         local s = rest[j]
-         if type(s) == "string" then
-          local ls = string.lower(s)
-          if ls:find("exploit", 1, true) or ls:find("tamper", 1, true)
-           or ls:find("noclip", 1, true) or ls:find("cheat", 1, true)
-           or ls:find("detected", 1, true) or ls:find("violat", 1, true)
-           or ls:find("bypass", 1, true) then
-           return
-          end
-         end
-        end
        end
-       if trampoline then return trampoline(a, b, ...) end
+       if tramp then return tramp(a, b, ...) end
       end)
-      trampoline = safe_hook(hooked_send, snd, wrapper)
-      if not trampoline then trampoline = snd end
+      if not tramp then tramp = snd end
      end
     end
-   end)
-   scanning = false
-  end
-
-  task.spawn(function()
-   for attempt = 1, 5 do
-    if got_anti and got_client and got_kill and got_remote then break end
-    scan_once()
-    if got_anti and got_client and got_kill and got_remote then break end
-    task.wait(attempt == 1 and 0.25 or 1)
-   end
-  end)
-
-  task.spawn(function()
-   pcall(function()
-    local rd = getrenv().debug
-    if type(rd) ~= "table" or type(rd.info) ~= "function" then return end
-    if rd.__acs_info_hooked then return end
-    rd.__acs_info_hooked = true
-    local orig
-    local function spoofed_info(f, opts, ...)
-     if not checkcaller() and type(f) == "function"
-      and (hooked_detected[f] or hooked_kill[f] or hooked_disconnect[f]) then
-      if opts == nil then return "=[C]" end
-      if type(opts) == "string" then
-       local out, n = {}, 0
-       for i = 1, #opts do
-        local c = string.sub(opts, i, i)
-        if c == "s" then n = n + 1; out[n] = "=[C]"
-        elseif c == "S" then n = n + 3; out[n - 2], out[n - 1], out[n] = "=[C]", "[C]", "C"
-        elseif c == "l" then n = n + 3; out[n - 2], out[n - 1], out[n] = -1, -1, -1
-        elseif c == "n" then n = n + 2; out[n - 1], out[n] = nil, ""
-        elseif c == "a" then n = n + 2; out[n - 1], out[n] = 0, false
-        elseif c == "u" then n = n + 3; out[n - 2], out[n - 1], out[n] = 0, 0, false
-        elseif c == "f" then n = n + 1; out[n] = f
-        elseif c == "L" then n = n + 2; out[n - 1], out[n] = {}, {}
-        elseif c == "r" then n = n + 1; out[n] = "C"
-        end
-       end
-       return table.unpack(out, 1, n)
-      end
-      if type(opts) == "table" then
-       local out = {}
-       if opts.S or opts.source then out.source, out.short_src, out.what = "=[C]", "[C]", "C" end
-       if opts.l or opts.line then out.currentline, out.linedefined, out.lastlinedefined = -1, -1, -1 end
-       if opts.n or opts.name then out.name, out.namewhat = nil, "" end
-       if opts.a or opts.arity then out.nparams, out.isvararg = 0, false end
-       if opts.u then out.nups, out.nparams, out.isvararg = 0, 0, false end
-       if opts.f or opts.func then out.func = f end
-       if opts.L or opts.lines then out.lines, out.activelines = {}, {} end
-       if opts.r or opts.what then out.what = "C" end
-       return out
-      end
-      return "=[C]"
-     end
-     if orig then return orig(f, opts, ...) end
-    end
-    orig = hookfunc(rd.info, cclosure(spoofed_info))
    end)
   end)
  end
