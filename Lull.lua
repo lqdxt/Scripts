@@ -46,7 +46,7 @@ end
 local def = {
  Adonis = true,
  RemoteAntiCheat = false,
- HideClientLogs = true,
+ HideClientLogs = false,
  GC_Spoof = true,
  GC_Variance = 250,
  MemorySpoof = true,
