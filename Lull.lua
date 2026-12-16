@@ -8,9 +8,6 @@ local getconstsfunc = (type(getconstants) == "function" and getconstants) or (ty
 local genv = (type(getgenv) == "function" and getgenv()) or (type(getfenv) == "function") and getfenv() or _G
 local getconsfunc = (type(getconnections) == "function") and getconnections or nil
 
-if getgenv().LullRan then return end
-getgenv().LullRan = true
-
 local SRC = {}
 
 local GetService = function(name: string): any
