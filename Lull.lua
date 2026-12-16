@@ -65,12 +65,12 @@ local def = {
  },
 }
 
---// [SPOOFER & BYPASSER] \\--
 local Lull = {
  ProtectGui = nil,
  Options = {},
 }
 
+--// [SPOOFER & BYPASSER] \\--
 local SpoofBypass = function(ProtectGui: Instance?, Options: {[string]: boolean | number}?): ()
  if ProtectGui == nil then ProtectGui = Lull.ProtectGui end
  if Options == nil then Options = Lull.Options end
@@ -124,8 +124,7 @@ local SpoofBypass = function(ProtectGui: Instance?, Options: {[string]: boolean 
   local df = function() return end
   local hooked_detected, hooked_kill, hooked_disconnect, hooked_index, hooked_send = {}, {}, {}, {}, {}
   local got_anti, got_client, got_kill, got_remote = false, false, false, false
-  local rescan = true
-  local last_scan = 0
+  local scanning = false
 
   local function safe_hook(set, f, wrapper)
    if type(f) ~= "function" or set[f] then return nil end
@@ -135,98 +134,12 @@ local SpoofBypass = function(ProtectGui: Instance?, Options: {[string]: boolean 
    return (ok and type(h) == "function") and h or nil
   end
 
-  local function scan()
-   local now = tick()
-   if now - last_scan < 0.1 then return end
-   last_scan = now
-   local i = 0
-   for _, v in getgc(true) do
-    i = i + 1
-    if i % 20000 == 0 then task.wait() end
-    if type(v) ~= "table" then continue end
-    local tbl = v
-
-    local d = rawget(tbl, "Detected")
-    if type(d) == "function" then
-     if type(rawget(tbl, "AddDetector")) == "function" or rawget(tbl, "Detectors") ~= nil then
-      got_anti = true
-      safe_hook(hooked_detected, d, cclosure(function() return true end))
-     end
-    end
-
-    if type(rawget(tbl, "Handlers")) == "table"
-     and type(rawget(tbl, "Modules")) == "table"
-     and type(rawget(tbl, "Deps")) == "table" then
-     got_client = true
-     local disc = rawget(tbl, "Disconnect")
-     if type(disc) == "function" then
-      safe_hook(hooked_disconnect, disc, cclosure(function() return end))
-     end
-     local mt = getmetatable(tbl)
-     if type(mt) == "table" then
-      local idx = rawget(mt, "__index")
-      if type(idx) == "function" then
-       if not hooked_index[idx] then
-        local trampoline
-        local wrapper = cclosure(function(self, key, ...)
-         if not checkcaller() and (key == "Kill" or key == "kill") then
-          return df
-         end
-         if trampoline then return trampoline(self, key, ...) end
-        end)
-        trampoline = safe_hook(hooked_index, idx, wrapper)
-        if not trampoline then trampoline = idx end
-       end
-       if not got_kill then
-        local ok, kf = pcall(idx, tbl, "Kill")
-        if ok and type(kf) == "function" then
-         got_kill = true
-         safe_hook(hooked_kill, kf, cclosure(function() return end))
-        end
-       end
-      end
-     end
-    end
-
-    local snd = rawget(tbl, "Send")
-    if type(snd) == "function" and type(rawget(tbl, "Get")) == "function" and not hooked_send[snd] then
-     got_remote = true
-     local trampoline
-     local wrapper = cclosure(function(a, b, ...)
-      local method, rest
-      if a == tbl then
-       method = b
-       rest = table.pack(...)
-      else
-       method = a
-       rest = table.pack(b, ...)
-      end
-      if not checkcaller() then
-       if type(method) == "string" then
-        local lm = string.lower(method)
-        if lm == "logerror" or lm == "report" or lm == "detected" or lm == "anticheat" or lm == "ban" or lm == "kick" or lm == "crash" then
-         return
-        end
-       end
-       for j = 1, rest.n do
-        local s = rest[j]
-        if type(s) == "string" then
-         local ls = string.lower(s)
-         if ls:find("exploit", 1, true) or ls:find("tamper", 1, true) or ls:find("noclip", 1, true)
-          or ls:find("cheat", 1, true) or ls:find("detected", 1, true)
-          or ls:find("violat", 1, true) or ls:find("bypass", 1, true) then
-          return
-         end
-        end
-       end
-      end
-      if trampoline then return trampoline(a, b, ...) end
-     end)
-     trampoline = safe_hook(hooked_send, snd, wrapper)
-     if not trampoline then trampoline = snd end
-    end
+  __namecall(function(self, m, orig, ...)
+   if m == "Kick" or m == "kick" then
+    return table.pack()
    end
-  end
+   return nil
+  end)
 
   task.spawn(function()
    pcall(function()
@@ -245,24 +158,111 @@ local SpoofBypass = function(ProtectGui: Instance?, Options: {[string]: boolean 
    end)
   end)
 
-  __namecall(function(self, m, orig, ...)
-   if m == "Kick" or m == "kick" then
-    return table.pack()
-   end
-   if m == "FindFirstChild" or m == "WaitForChild" or m == "GetChildren" then
-    rescan = true
-   end
-   return nil
-  end)
+  local function scan_once()
+   if scanning then return end
+   scanning = true
+   pcall(function()
+    local i = 0
+    for _, v in getgc(true) do
+     i = i + 1
+     if i % 20000 == 0 then task.wait() end
+     if got_anti and got_client and got_kill and got_remote then break end
+     if type(v) ~= "table" then continue end
+     local tbl = v
+
+     local d = rawget(tbl, "Detected")
+     if type(d) == "function" then
+      if type(rawget(tbl, "AddDetector")) == "function" or rawget(tbl, "Detectors") ~= nil then
+       got_anti = true
+       safe_hook(hooked_detected, d, cclosure(function() return true end))
+      end
+     end
+
+     if type(rawget(tbl, "Handlers")) == "table"
+      and type(rawget(tbl, "Modules")) == "table"
+      and type(rawget(tbl, "Deps")) == "table" then
+      got_client = true
+      local disc = rawget(tbl, "Disconnect")
+      if type(disc) == "function" then
+       safe_hook(hooked_disconnect, disc, cclosure(function() return end))
+      end
+      local mt = getmetatable(tbl)
+      if type(mt) == "table" then
+       local idx = rawget(mt, "__index")
+       if type(idx) == "function" then
+        if not hooked_index[idx] then
+         local trampoline
+         local wrapper = cclosure(function(self, key, ...)
+          if not checkcaller() and (key == "Kill" or key == "kill") then
+           return df
+          end
+          if trampoline then return trampoline(self, key, ...) end
+         end)
+         trampoline = safe_hook(hooked_index, idx, wrapper)
+         if not trampoline then trampoline = idx end
+        end
+        if not got_kill then
+         local ok2, kf = pcall(idx, tbl, "Kill")
+         if ok2 and type(kf) == "function" then
+          got_kill = true
+          safe_hook(hooked_kill, kf, cclosure(function() return end))
+         end
+        end
+       end
+      end
+     end
+
+     local snd = rawget(tbl, "Send")
+     if type(snd) == "function" and type(rawget(tbl, "Get")) == "function"
+      and not hooked_send[snd] then
+      got_remote = true
+      local trampoline
+      local wrapper = cclosure(function(a, b, ...)
+       local method, rest
+       if a == tbl then
+        method = b
+        rest = table.pack(...)
+       else
+        method = a
+        rest = table.pack(b, ...)
+       end
+       if not checkcaller() then
+        if type(method) == "string" then
+         local lm = string.lower(method)
+         if lm == "logerror" or lm == "report" or lm == "detected" or lm == "anticheat"
+          or lm == "ban" or lm == "kick" or lm == "crash" then
+          return
+         end
+        end
+        for j = 1, rest.n do
+         local s = rest[j]
+         if type(s) == "string" then
+          local ls = string.lower(s)
+          if ls:find("exploit", 1, true) or ls:find("tamper", 1, true)
+           or ls:find("noclip", 1, true) or ls:find("cheat", 1, true)
+           or ls:find("detected", 1, true) or ls:find("violat", 1, true)
+           or ls:find("bypass", 1, true) then
+           return
+          end
+         end
+        end
+       end
+       if trampoline then return trampoline(a, b, ...) end
+      end)
+      trampoline = safe_hook(hooked_send, snd, wrapper)
+      if not trampoline then trampoline = snd end
+     end
+    end
+   end)
+   scanning = false
+  end
 
   task.spawn(function()
-   for attempt = 1, 80 do
-    if rescan or (tick() - last_scan) > 2 then
-     rescan = false
-     scan()
-    end
+   for attempt = 1, 5 do
     if got_anti and got_client and got_kill and got_remote then break end
-    task.wait(attempt <= 10 and 0.25 or 0.75)
+    scan_once()
+    if got_anti and got_client and got_kill and got_remote then break end
+    task.wait(attempt == 1 and 0.25 or 1)
    end
   end)
 
@@ -270,6 +270,8 @@ local SpoofBypass = function(ProtectGui: Instance?, Options: {[string]: boolean 
    pcall(function()
     local rd = getrenv().debug
     if type(rd) ~= "table" or type(rd.info) ~= "function" then return end
+    if rd.__acs_info_hooked then return end
+    rd.__acs_info_hooked = true
     local orig
     local function spoofed_info(f, opts, ...)
      if not checkcaller() and type(f) == "function"
