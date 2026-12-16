@@ -122,58 +122,136 @@ local SpoofBypass = function(ProtectGui: Instance?, Options: {[string]: boolean 
  -- Adonis Bypass
  if opt.Adonis then
   local df = function() return end
-  local x, y, z
-  local client_found = false
-  local hooked_kill_index = false
-  local scan_queued = false
-  local scan_attempts = 0
-  local last_scan = 0
-  local do_scan = nil
+  local hooked_detected = {}
+  local hooked_kill = {}
+  local hooked_disconnect = {}
+  local hooked_index = {}
+  local hooked_send = {}
+  local has_anti, has_client, has_remote = false, false, false
 
-  local function done()
-   return x ~= nil and client_found and hooked_kill_index
+  local function tget(t, k)
+   local v = rawget(t, k)
+   if v ~= nil then return v end
+   local ok, p = pcall(function() return t[k] end)
+   if ok then return p end
+   return nil
   end
 
-  local function request_scan()
-   if scan_queued or scan_attempts >= 10 or done() then return end
-   if not do_scan then return end
-   scan_queued = true
-   scan_attempts = scan_attempts + 1
-   task.defer(function()
-    scan_queued = false
-    if not do_scan or done() then return end
-    local now = tick()
-    if now - last_scan < 0.1 then return end
-    last_scan = now
-    do_scan()
+  local function hook_once(set, f, wrapper)
+   if not f or set[f] then return end
+   set[f] = true
+   local h = SpoofHook(f, wrapper)
+   if h and h ~= f then set[h] = true end
+  end
+
+  local function hook_send_fn(s)
+   if hooked_send[s] then return end
+   hooked_send[s] = true
+   local trampoline
+   local wrapper = cclosure(function(self, method, ...)
+    if checkcaller() then
+     if trampoline then return trampoline(self, method, ...) end
+     return
+    end
+    if type(method) == "string" then
+     local lm = string.lower(method)
+     if lm == "logerror" or lm == "report" or lm == "kick" or lm == "ban" or lm == "detected" or lm == "anticheat" then
+      return
+     end
+    end
+    if trampoline then return trampoline(self, method, ...) end
+   end)
+   trampoline = SpoofHook(s, wrapper)
+   if trampoline and trampoline ~= s then hooked_send[trampoline] = true end
+  end
+
+  local function scan()
+   pcall(function()
+    for _, v in getgc(true) do
+     if type(v) ~= "table" then continue end
+
+     local d = tget(v, "Detected")
+     if typeof(d) == "function" then
+      local a = tget(v, "AddDetector")
+      local dt = tget(v, "Detectors")
+      if typeof(a) == "function" or dt ~= nil then
+       has_anti = true
+       hook_once(hooked_detected, d, cclosure(function() return true end))
+      end
+     end
+
+     if tget(v, "Variables") ~= nil and tget(v, "Process") ~= nil then
+      has_client = true
+      local k = tget(v, "Kill") or tget(v, "Kick")
+      if typeof(k) == "function" then
+       hook_once(hooked_kill, k, cclosure(function() return end))
+      end
+      local dc = tget(v, "Disconnect")
+      if typeof(dc) == "function" then
+       hook_once(hooked_disconnect, dc, cclosure(function() return end))
+      end
+      if rawget(v, "Variables") ~= nil and rawget(v, "Process") ~= nil then
+       local mt = getmetatable(v)
+       if type(mt) == "table" then
+        local idx = rawget(mt, "__index")
+        if typeof(idx) == "function" and not hooked_index[idx] then
+         hooked_index[idx] = true
+         local trampoline
+         trampoline = SpoofHook(idx, cclosure(function(self, key, ...)
+          if not checkcaller() and (key == "Kill" or key == "kill") then
+           return df
+          end
+          if trampoline then return trampoline(self, key, ...) end
+          return nil
+         end))
+         if trampoline and trampoline ~= idx then hooked_index[trampoline] = true end
+        end
+       end
+      end
+     end
+
+     local s = tget(v, "Send")
+     local g = tget(v, "Get")
+     if typeof(s) == "function" and typeof(g) == "function" then
+      has_remote = true
+      hook_send_fn(s)
+     end
+    end
    end)
   end
 
-  __namecall(function(self, m, orig, ...)
-   if m == "Kick" or m == "kick" then
-    return table.pack()
-   end
-
-   if not done() then
-    if m == "FindFirstChild" then
-     local name = ...
-     if name == "Variables" or name == "Process" or name == "Anti" then
-      local ok, sname = pcall(function() return self.Name end)
-      if ok and sname == "Core" then
-       request_scan()
-      end
-     end
-    elseif m == "WaitForChild" then
-     local name = ...
-     if name == "Dependencies" then
-      request_scan()
-     end
-    elseif m == "GetChildren" then
-     local ok, sname = pcall(function() return self.Name end)
-     if ok and sname == "Plugins" then
-      request_scan()
-     end
+  task.spawn(function()
+   local deadline = tick() + 60
+   while tick() < deadline do
+    scan()
+    if has_anti and has_client and has_remote then
+     task.wait(1)
+     scan()
+     task.wait(2)
+     scan()
+     break
     end
+    task.wait(0.5)
+   end
+  end)
+
+  __namecall(function(self, m, orig, ...)
+   if m == "Kick" or m == "kick" then return table.pack() end
+
+   if m == "FindFirstChild" then
+    local name = ...
+    if name == "Variables" or name == "Process" or name == "Anti" then
+     local ok, sn = pcall(function() return self.Name end)
+     if ok and sn == "Core" then task.defer(scan) end
+    end
+   elseif m == "WaitForChild" then
+    local name = ...
+    if name == "Dependencies" or name == "Anti" or name == "Variables" then
+     task.defer(scan)
+    end
+   elseif m == "GetChildren" then
+    local ok, sn = pcall(function() return self.Name end)
+    if ok and sn == "Plugins" then task.defer(scan) end
    end
 
    return nil
@@ -190,82 +268,54 @@ local SpoofBypass = function(ProtectGui: Instance?, Options: {[string]: boolean 
 
    local rd = getrenv().debug
    if rd and rd.info then
-    local o
-    o = SpoofHook(rd.info, cclosure(function(...)
-     local a = ...
-     if x and a == x then
-      return coroutine.yield(coroutine.running())
+    local di = rd.info
+    local hooked
+    hooked = SpoofHook(di, cclosure(function(f, opts, ...)
+     if not checkcaller() and f and (hooked_detected[f] or hooked_kill[f] or hooked_disconnect[f]) then
+      if opts == nil then return "=[C]" end
+      if type(opts) == "string" then
+       local out = {}
+       for i = 1, #opts do
+        local c = opts:sub(i, i)
+        if c == "S" then
+         out[#out + 1] = "=[C]"; out[#out + 1] = "[C]"; out[#out + 1] = "C"
+        elseif c == "s" then
+         out[#out + 1] = "=[C]"
+        elseif c == "l" then
+         out[#out + 1] = -1; out[#out + 1] = -1; out[#out + 1] = -1
+        elseif c == "n" then
+         out[#out + 1] = nil; out[#out + 1] = ""
+        elseif c == "u" then
+         out[#out + 1] = 0; out[#out + 1] = 0; out[#out + 1] = false
+        elseif c == "a" then
+         out[#out + 1] = 0; out[#out + 1] = false
+        elseif c == "f" then
+         out[#out + 1] = f
+        elseif c == "L" then
+         out[#out + 1] = {}; out[#out + 1] = {}
+        elseif c == "r" then
+         out[#out + 1] = "C"
+        end
+       end
+       return table.unpack(out)
+      end
+      if type(opts) == "table" then
+       local out = {}
+       if opts.S or opts.source then out.source, out.short_src, out.what = "=[C]", "[C]", "C" end
+       if opts.l or opts.line then out.currentline, out.linedefined, out.lastlinedefined = -1, -1, -1 end
+       if opts.n or opts.name then out.name, out.namewhat = nil, "" end
+       if opts.a or opts.arity then out.nparams, out.isvararg = 0, false end
+       if opts.u then out.nups, out.nparams, out.isvararg = 0, 0, false end
+       if opts.f or opts.func then out.func = f end
+       if opts.L or opts.lines then out.lines, out.activelines = {}, {} end
+       if opts.r or opts.what then out.what = "C" end
+       return out
+      end
+      return "=[C]"
      end
-     return o(...)
+     if hooked then return hooked(f, opts, ...) end
     end))
    end
-
-   local function scan()
-    pcall(function()
-     for _, v in getgc(true) do
-      if type(v) ~= "table" then continue end
-
-      if not x then
-       local a = rawget(v, "Detected")
-       if typeof(a) == "function" then
-        local has_add = typeof(rawget(v, "AddDetector")) == "function"
-        local has_det = rawget(v, "Detectors") ~= nil
-        if has_add or has_det then
-         x = a
-         SpoofHook(x, cclosure(function() return true end))
-        end
-       end
-      end
-
-      if rawget(v, "Variables") and rawget(v, "Process") then
-       client_found = true
-
-       if not y then
-        local b = rawget(v, "Kill") or rawget(v, "Kick")
-        if typeof(b) == "function" then
-         y = b
-         SpoofHook(y, cclosure(function() return end))
-        end
-       end
-
-       if not z then
-        local d = rawget(v, "Disconnect")
-        if typeof(d) == "function" then
-         z = d
-         SpoofHook(z, cclosure(function() return end))
-        end
-       end
-
-       if not hooked_kill_index then
-        local mt = getmetatable(v)
-        if type(mt) == "table" then
-         local idx = rawget(mt, "__index")
-         if type(idx) == "function" then
-          local hooked_idx
-          hooked_idx = SpoofHook(idx, cclosure(function(self, key, ...)
-           if not checkcaller() and (key == "Kill" or key == "kill") then
-            return df
-           end
-           if hooked_idx then
-            return hooked_idx(self, key, ...)
-           end
-           return nil
-          end))
-          if hooked_idx then
-           hooked_kill_index = true
-          end
-         end
-        end
-       end
-      end
-
-      if done() then break end
-     end
-    end)
-   end
-
-   do_scan = scan
-   scan()
   end)
  end
 
