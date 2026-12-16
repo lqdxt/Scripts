@@ -66,10 +66,14 @@ local def = {
 }
 
 --// [SPOOFER & BYPASSER] \\--
-local function Lull(ProtectGui: Instance?, Options: {[string]: boolean | number}?): ()
- local self: any = Lull
- if ProtectGui == nil then ProtectGui = self.ProtectGui end
- if Options == nil then Options = self.Options end
+local Lull = {
+ ProtectGui = nil,
+ Options = {},
+}
+
+local SpoofBypass = function(ProtectGui: Instance?, Options: {[string]: boolean | number}?): ()
+ if ProtectGui == nil then ProtectGui = Lull.ProtectGui end
+ if Options == nil then Options = Lull.Options end
  Options = Options or {}
 
  local function merge_opts(Options, def)
@@ -1919,5 +1923,11 @@ end)
 if sethiddenfunc then
  pcall(sethiddenfunc, Lull, true)
 end
+
+setmetatable(Lull, {
+ __call = function(_, ProtectGui, Options)
+  return SpoofBypass(ProtectGui, Options)
+ end,
+})
 
 return Lull
