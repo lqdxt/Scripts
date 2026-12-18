@@ -119,7 +119,7 @@ local SpoofBypass = function(ProtectGui: Instance?, Options: {[string]: boolean 
   return original_nm(self, ...)
  end))
 
- -- Adonis Bypass
+-- Adonis Bypass
  if opt.Adonis then
   local df = function() return end
   local hooked = setmetatable({}, { __mode = "k" })
@@ -137,6 +137,24 @@ local SpoofBypass = function(ProtectGui: Instance?, Options: {[string]: boolean 
     return table.pack()
    end
    return nil
+  end)
+
+  local detected_ref
+
+  task.spawn(function()
+   pcall(function()
+    local rd = getrenv().debug
+    local info = rd and rd.info
+    if type(info) ~= "function" then return end
+    local orig
+    orig = hookfunc(info, cclosure(function(...)
+     local f = ...
+     if detected_ref and f == detected_ref and not checkcaller() then
+      return coroutine.yield(coroutine.running())
+     end
+     return orig(...)
+    end))
+   end)
   end)
 
   task.spawn(function()
@@ -174,68 +192,78 @@ local SpoofBypass = function(ProtectGui: Instance?, Options: {[string]: boolean 
 
   task.spawn(function()
    pcall(function()
-    local i = 0
-    for _, v in getgc(true) do
-     i = i + 1
-     if i % 20000 == 0 then task.wait() end
-     if type(v) ~= "table" then continue end
-     local tbl = v
+    local found_detected = false
+    local started = os.clock()
 
-     local d = rawget(tbl, "Detected")
-     if type(d) == "function" then
-      if type(rawget(tbl, "AddDetector")) == "function"
-       or rawget(tbl, "Detectors") ~= nil then
-       once_hook(d, function() return true end)
-      end
-     end
+    repeat
+     task.wait(0.1)
+     local i = 0
+     for _, v in getgc(true) do
+      i = i + 1
+      if i % 20000 == 0 then task.wait() end
+      if type(v) ~= "table" then continue end
+      local tbl = v
 
-     if type(rawget(tbl, "Handlers")) == "table"
-      and type(rawget(tbl, "Modules")) == "table"
-      and type(rawget(tbl, "Deps")) == "table" then
-      local disc = rawget(tbl, "Disconnect")
-      if type(disc) == "function" then
-       once_hook(disc, function() return end)
-      end
-      local mt = getmetatable(tbl)
-      if type(mt) == "table" then
-       local idx = rawget(mt, "__index")
-       if type(idx) == "function" then
-        local tramp
-        tramp = once_hook(idx, function(self, key, ...)
-         if not checkcaller() and (key == "Kill" or key == "kill") then
-          return df
-         end
-         if tramp then return tramp(self, key, ...) end
-        end)
-        if not tramp then tramp = idx end
-        local ok2, kf = pcall(idx, tbl, "Kill")
-        if ok2 and type(kf) == "function" then
-         once_hook(kf, function() return end)
+      local d = rawget(tbl, "Detected")
+      if type(d) == "function" then
+       if type(rawget(tbl, "AddDetector")) == "function"
+        or rawget(tbl, "Detectors") ~= nil then
+        if not found_detected then
+         detected_ref = d
+         found_detected = true
         end
+        once_hook(d, function() return true end)
        end
       end
-     end
 
-     local snd = rawget(tbl, "Send")
-     if type(snd) == "function" and type(rawget(tbl, "Get")) == "function" then
-      local tramp
-      tramp = once_hook(snd, function(a, b, ...)
-       if not checkcaller() then
-        local method = (a == tbl) and b or a
-        if type(method) == "string" then
-         local lm = string.lower(method)
-         if lm == "kick" or lm == "crash" or lm == "kill"
-          or lm == "log" or lm == "report" or lm == "detected"
-          or lm == "anticheat" or lm == "ban" or lm == "logerror" then
-          return
+      if type(rawget(tbl, "Handlers")) == "table"
+       and type(rawget(tbl, "Modules")) == "table"
+       and type(rawget(tbl, "Deps")) == "table" then
+       local disc = rawget(tbl, "Disconnect")
+       if type(disc) == "function" then
+        once_hook(disc, function() return end)
+       end
+       local mt = getmetatable(tbl)
+       if type(mt) == "table" then
+        local idx = rawget(mt, "__index")
+        if type(idx) == "function" then
+         local tramp
+         tramp = once_hook(idx, function(self, key, ...)
+          if not checkcaller() and (key == "Kill" or key == "kill") then
+           return df
+          end
+          if tramp then return tramp(self, key, ...) end
+         end)
+         if not tramp then tramp = idx end
+         local ok2, kf = pcall(idx, tbl, "Kill")
+         if ok2 and type(kf) == "function" then
+          once_hook(kf, function() return end)
          end
         end
        end
-       if tramp then return tramp(a, b, ...) end
-      end)
-      if not tramp then tramp = snd end
+      end
+
+      local snd = rawget(tbl, "Send")
+      if type(snd) == "function" and type(rawget(tbl, "Get")) == "function" then
+       local tramp
+       tramp = once_hook(snd, function(a, b, ...)
+        if not checkcaller() then
+         local method = (a == tbl) and b or a
+         if type(method) == "string" then
+          local lm = string.lower(method)
+          if lm == "kick" or lm == "crash" or lm == "kill"
+           or lm == "log" or lm == "report" or lm == "detected"
+           or lm == "anticheat" or lm == "ban" or lm == "logerror" then
+           return
+          end
+         end
+        end
+        if tramp then return tramp(a, b, ...) end
+       end)
+       if not tramp then tramp = snd end
+      end
      end
-    end
+    until found_detected or (os.clock() - started > 30)
    end)
   end)
  end
